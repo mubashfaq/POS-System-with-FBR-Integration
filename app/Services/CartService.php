@@ -83,6 +83,7 @@ class CartService
             : $cartQuery->whereNull('purchase_item_id');
 
         $cartItem = $cartQuery->first();
+        // $cartItem = $parentCartId ? $cartQuery->first() : null;
 
         $packingId = null;
         $resolvedUnitId = null;
