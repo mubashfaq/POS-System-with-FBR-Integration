@@ -65,7 +65,7 @@ class PosOrderService
                 'user_id' => $userId,
                 'business_id' => $business->id,
                 'invoice_number' => $counter->last_invoice_number,
-                'order_date' => $data['order_date'],
+                'order_date' => $data['order_date'] ?? now()->toDateString(),
                 'invoice_environment' => $env,
                 'POSID' => FbrTokenService::getPOSID($business->id),
                 'fbr_integration_enabled' => $isFbrEnabled,
@@ -88,7 +88,7 @@ class PosOrderService
 
                 if (!empty($item['packing_id'])) {
                     UomConverter::assertPackingMatchesProduct((int) $item['packing_id'], $product);
-                    $c = UomConverter::toBase((int) $item['packing_id'], (int) $item['qty_unit_id'], $qty);
+                    $c = UomConverter::toBase((int) $item['packing_id'], (int) $item['qty_unit_id'], $qty, $product->id);
                     $factor = $c['factor'];
                     $baseQty = $c['total_base'];
                     $packingId = (int) $item['packing_id'];

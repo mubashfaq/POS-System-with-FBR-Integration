@@ -21,7 +21,8 @@ use App\Models\SroItemCode;
 use App\Models\Uom;
 use App\Models\Unit;
 use App\Models\Packing;
-use App\Models\ProductUnitPrice;
+use App\Models\ProductPackingLevel;
+use App\Services\PackingCalculator;
 use App\Services\ProductLogService;
 use App\Services\ProductVariationService;
 use App\Services\StockReconciliationService;
@@ -119,7 +120,7 @@ class ProductController extends Controller
             $products = Product::with([
                 'unit',
                 'defaultPacking.levels.unit',
-                'unitPrices',
+                'packingLevels.unit',
                 'variations' => fn($q) => $q
                     ->withSum('purchaseItems as stock_sum', 'remaining_qty')->with('values')
             ])
@@ -165,8 +166,7 @@ class ProductController extends Controller
         $fbrIntegration = FbrTokenService::isIntegrationEnabled();
 
         $baseUnits = Unit::where('is_active', true)->orderBy('title')->get();
-        $packings = Packing::where('is_active', true)
-            ->with(['baseUnit', 'levels.unit'])
+        $packings = Packing::where('is_active', true)->with(['baseUnit', 'levels.unit'])
             ->where(function ($query) use ($businessId) {
                 $query->where('business_id', $businessId);
                 if (!$businessId) {
@@ -236,19 +236,7 @@ class ProductController extends Controller
                 $product->accessories()->detach();
             }
 
-            if ($request->has('unit_prices')) {
-                $product->unitPrices()->delete();
-                if (is_array($request->unit_prices)) {
-                    foreach ($request->unit_prices as $up) {
-                        if (!empty($up['unit_id']) && isset($up['sale_price']) && $up['sale_price'] !== '') {
-                            $product->unitPrices()->create([
-                                'unit_id' => $up['unit_id'],
-                                'sale_price' => (float) $up['sale_price'],
-                            ]);
-                        }
-                    }
-                }
-            }
+            $this->syncProductPackingLevels($product, $request->input('packing_levels', []));
 
             $hasVariations = $request->boolean('has_variations');
 
@@ -314,7 +302,7 @@ class ProductController extends Controller
 
         $product = Product::with([
             'accessories',
-            'unitPrices',
+            'packingLevels.unit',
             'defaultPacking.levels.unit',
             'variations' => fn($q) => $q
                 ->withSum('purchaseItems as stock_sum', 'remaining_qty')
@@ -412,20 +400,7 @@ class ProductController extends Controller
                 $product->accessories()->detach();
             }
 
-            if ($request->has('unit_prices')) {
-        // dd('unit_price');
-                $product->unitPrices()->delete();
-                if (is_array($request->unit_prices)) {
-                    foreach ($request->unit_prices as $up) {
-                        if (!empty($up['unit_id']) && isset($up['sale_price']) && $up['sale_price'] !== '') {
-                            $product->unitPrices()->create([
-                                'unit_id' => $up['unit_id'],
-                                'sale_price' => (float) $up['sale_price'],
-                            ]);
-                        }
-                    }
-                }
-            }
+            $this->syncProductPackingLevels($product, $request->input('packing_levels', []));
 
             // Variations
             if ($product->has_variations) {
@@ -1229,5 +1204,52 @@ class ProductController extends Controller
             'message' => $request->status === 'enabled' ? 'Stock validation disabled successfully.'
                 : 'Stock validation enabled successfully.'
         ]);
+    }
+
+    private function syncProductPackingLevels(Product $product, ?array $submittedLevels): void
+    {
+        $product->packingLevels()->delete();
+
+        if (empty($product->default_packing_id)) {
+            return;
+        }
+
+        $packing = Packing::with('levels')->find($product->default_packing_id);
+        if (!$packing) {
+            return;
+        }
+
+        // Set base unit of product to match packing's base unit if not already set
+        if ($packing->base_unit_id && (int) $product->unit_id !== (int) $packing->base_unit_id) {
+            $product->unit_id = $packing->base_unit_id;
+            $product->saveQuietly();
+        }
+
+        $rawLevels = is_array($submittedLevels) ? array_values(array_filter($submittedLevels, fn($l) => !empty($l['unit_id']))) : [];
+
+        // If no levels submitted but packing has levels, default each level
+        if (empty($rawLevels) && $packing->levels->isNotEmpty()) {
+            foreach ($packing->levels->sortBy('level') as $lvl) {
+                $rawLevels[] = [
+                    'unit_id' => $lvl->unit_id,
+                    'level' => $lvl->level,
+                    'contains_qty' => 1,
+                ];
+            }
+        }
+
+        if (!empty($rawLevels)) {
+            $calculated = PackingCalculator::withBaseQty($rawLevels);
+            foreach ($calculated as $cl) {
+                ProductPackingLevel::create([
+                    'product_id' => $product->id,
+                    'packing_id' => $product->default_packing_id,
+                    'unit_id' => $cl['unit_id'],
+                    'level' => $cl['level'],
+                    'contains_qty' => $cl['contains_qty'],
+                    'base_qty' => $cl['base_qty'],
+                ]);
+            }
+        }
     }
 }

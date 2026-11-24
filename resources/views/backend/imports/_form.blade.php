@@ -402,8 +402,7 @@
                                     <th style="min-width:200px;">Name</th>
                                     <th>Category</th>
                                     <th style="min-width:140px;">Variation</th>
-                                    <th style="min-width:140px;">Packing</th>
-                                    <th style="min-width:160px;">Packing Summary</th>
+                                    <th style="min-width:200px;">Packing</th>
                                     <th style="min-width:100px;">Qty</th>
                                     <th style="min-width:120px;">Unit</th>
                                     <th>Total Base</th>
@@ -413,8 +412,8 @@
                                         Cost / Base <i class="fas fa-info-circle text-muted"
                                             style="font-size:11px;"></i>
                                     </th>
+                                    <th style="min-width:80px;">Sale Profit %</th>
                                     <th style="min-width:110px;">Sale Price</th>
-                                    <th style="min-width:80px;">%</th>
                                     <th>Amount</th>
                                     <th>Action</th>
                                 </tr>
@@ -422,7 +421,7 @@
                             <tbody id="importProductRows"></tbody>
                             <tfoot>
                                 <tr>
-                                    <th colspan="14" class="text-right">Total Amount</th>
+                                    <th colspan="13" class="text-right">Total Amount</th>
                                     <th id="importProductsTotal">0.00</th>
                                     <th></th>
                                 </tr>
@@ -644,7 +643,6 @@
         const rowsContainer = document.getElementById('importProductRows');
 
         const units = @json($units->map(fn($u) => ['id' => $u->id, 'name' => $u->title])->values());
-        const packings = @json($packings ?? []);
         const categoriesById = @json($categories->mapWithKeys(fn($c) => [$c->id => $c->name]));
 
         const existingRows = @json($existingRows);
@@ -906,7 +904,7 @@
 
             // If edit-mode, resolve the initial product via API so variations render.
             if (initial.product_id) {
-                fetch(`${SEARCH_URL}?q=${encodeURIComponent(initial._name ?? '')}`, {
+                fetch(`${SEARCH_URL}?id=${encodeURIComponent(initial.product_id)}`, {
                         headers: {
                             'Accept': 'application/json'
                         },
@@ -962,30 +960,6 @@
             variationSelect.innerHTML = '<option value="">—</option>';
             variationSelect.disabled = true;
 
-            // Packing dropdown
-            const packingSelect = document.createElement('select');
-            packingSelect.className = 'form-control form-control-sm packing-select';
-            packingSelect.name = `import_products[${index}][packing_id]`;
-            packingSelect.innerHTML = '<option value="">Select Packing</option>';
-            packings.forEach(p => {
-                const opt = document.createElement('option');
-                opt.value = p.id;
-                opt.textContent = p.name;
-                opt.dataset.baseUnit = p.base_unit_id;
-                opt.dataset.summary = p.summary || p.name;
-                if (String(p.id) === String(data.packing_id ?? '')) {
-                    opt.selected = true;
-                }
-                packingSelect.appendChild(opt);
-            });
-
-            // Summary display (read-only)
-            const summaryDisplay = document.createElement('input');
-            summaryDisplay.type = 'text';
-            summaryDisplay.className = 'form-control form-control-sm packing-summary';
-            summaryDisplay.readOnly = true;
-            summaryDisplay.placeholder = '—';
-
             // Qty Unit dropdown (AJAX/dynamic from packing levels)
             const qtyUnitSelect = document.createElement('select');
             qtyUnitSelect.className = 'form-control form-control-sm qty-unit-select';
@@ -1004,36 +978,39 @@
             unitHidden.value = data.unit_id ?? '';
 
             // Qty input (ctn_qty)
-            const cartonInput = createInput(index, 'number', 'ctn_qty', data.ctn_qty ?? 0, '0.0001');
+            const cartonInput = createInput(index, 'number', 'ctn_qty', data.ctn_qty ?? 0, 'any');
             cartonInput.min = '0';
             cartonInput.classList.add('carton-qty');
 
-            // Total Base input with unit in border
-            const totalWrapper = document.createElement('fieldset');
-            totalWrapper.className = 'total-base-fieldset';
+            const unitLegends = [];
 
-            const baseUnitLabel = document.createElement('legend');
-            baseUnitLabel.className = 'total-base-legend';
-            baseUnitLabel.textContent = '—';
+            function wrapWithUnit(input) {
+                const fs = document.createElement('fieldset');
+                fs.className = 'total-base-fieldset';
+                const lg = document.createElement('legend');
+                lg.className = 'total-base-legend';
+                lg.textContent = '—';
+                unitLegends.push(lg);
+                fs.append(lg, input);
+                return fs;
+            }
 
             function updateBaseUnitLabel(unitId) {
                 const unit = units.find(u => String(u.id) === String(unitId));
-
-                baseUnitLabel.textContent = unit ? unit.name : '—';
+                unitLegends.forEach(l => l.textContent = unit ? unit.name : '—');
             }
 
-            updateBaseUnitLabel(data.unit_id);
-
-            const totalInput = createInput(index, 'number', 'total_pcs', data.total_pcs ?? 0, '0.0001');
+            const totalInput = createInput(index, 'number', 'total_pcs', data.total_pcs ?? 0, 'any');
             totalInput.readOnly = true;
             totalInput.classList.add('total-pcs');
+            const totalWrapper = wrapWithUnit(totalInput);
 
-            totalWrapper.append(baseUnitLabel, totalInput);
-
-            // Price per base unit (price_pc)
-            const pricePcInput = createInput(index, 'number', 'price_pc', data.price_pc ?? 0, '0.0001');
+            const pricePcInput = createInput(index, 'number', 'price_pc', data.price_pc ?? 0, 'any');
             pricePcInput.min = '0';
             pricePcInput.classList.add('price-pc');
+            const priceWrapper = wrapWithUnit(pricePcInput);
+
+            updateBaseUnitLabel(data.unit_id);
 
             const costPcInput = createInput(index, 'number', 'cost_pc', 0, '0.0001');
             costPcInput.removeAttribute('name'); // display only
@@ -1046,7 +1023,7 @@
             categoryDisplay.readOnly = true;
             categoryDisplay.placeholder = '—';
 
-            const salePriceInput = createInput(index, 'number', 'sale_price', data.sale_price ?? 0, '0.0001');
+            const salePriceInput = createInput(index, 'number', 'sale_price', data.sale_price ?? 0, 'any');
             salePriceInput.min = '0';
             salePriceInput.classList.add('sale-price');
 
@@ -1057,71 +1034,49 @@
             amountInput.readOnly = true;
             amountInput.classList.add('product-amount');
 
-            function populateLevels(packingId, targetUnitId = null) {
-                if (!packingId) {
-                    summaryDisplay.value = '—';
-                    qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
-                    pcsInput.value = 1;
-                    calculateRow(row);
-                    updateBaseUnitLabel(unitHidden.value);
-                    return;
-                }
-                const selOpt = packingSelect.options[packingSelect.selectedIndex];
-                summaryDisplay.value = selOpt?.dataset?.summary || '—';
-                if (selOpt?.dataset?.baseUnit) {
-                    unitHidden.value = selOpt.dataset.baseUnit;
-                    updateBaseUnitLabel(selOpt.dataset.baseUnit);
-                }
+            // Packing (read-only, comes from the selected product)
+            const packingHidden = document.createElement('input');
+            packingHidden.type = 'hidden';
+            packingHidden.className = 'packing-id';
+            packingHidden.name = `import_products[${index}][packing_id]`;
+            packingHidden.value = data.packing_id ?? '';
 
-                const pObj = packings.find(p => String(p.id) === String(packingId));
-                if (pObj && pObj.levels && pObj.levels.length) {
-                    qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
-                    pObj.levels.forEach(lvl => {
-                        const opt = document.createElement('option');
-                        opt.value = lvl.unit_id;
-                        opt.textContent = (lvl.unit ? lvl.unit.title : 'Unit') + ' (' + lvl.base_qty +
-                            ')';
-                        opt.dataset.factor = lvl.base_qty;
-                        if (targetUnitId && String(lvl.unit_id) === String(targetUnitId)) {
-                            opt.selected = true;
-                        }
-                        qtyUnitSelect.appendChild(opt);
-                    });
-                    if (!targetUnitId && qtyUnitSelect.options.length > 1) {
-                        qtyUnitSelect.selectedIndex = 1;
-                    }
-                    const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
-                    pcsInput.value = activeOpt?.dataset?.factor || 1;
-                    calculateRow(row);
-                } else {
-                    fetch(`/admin/packings/${packingId}/levels`)
-                        .then(r => r.json())
-                        .then(res => {
-                            qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
-                            (res.levels || []).forEach(lvl => {
-                                const opt = document.createElement('option');
-                                opt.value = lvl.unit_id;
-                                opt.textContent = lvl.name + ' (' + lvl.base_qty + ')';
-                                opt.dataset.factor = lvl.base_qty;
-                                if (targetUnitId && String(lvl.unit_id) === String(targetUnitId)) {
-                                    opt.selected = true;
-                                }
-                                qtyUnitSelect.appendChild(opt);
-                            });
-                            if (!targetUnitId && qtyUnitSelect.options.length > 1) {
-                                qtyUnitSelect.selectedIndex = 1;
-                            }
-                            const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
-                            pcsInput.value = activeOpt?.dataset?.factor || 1;
-                            calculateRow(row);
-                        })
-                        .catch(() => {});
-                }
+            const packingDisplay = document.createElement('input');
+            packingDisplay.type = 'text';
+            packingDisplay.className = 'form-control form-control-sm packing-summary';
+            packingDisplay.readOnly = true;
+            packingDisplay.placeholder = '—';
+
+            // Edit mode: saved qty unit, used once when the product's levels load
+            let pendingQtyUnitId = data.qty_unit_id ?? null;
+
+            function buildPackingSummary(levels) {
+                if (!levels || !levels.length) return '—';
+                const sorted = [...levels].sort((a, b) => a.level - b.level);
+                return sorted.map((l, i) =>
+                    i < sorted.length - 1 ? `${l.unit_name} (${Number(l.contains_qty)})` : l.unit_name
+                ).join(' > ');
             }
 
-            packingSelect.addEventListener('change', () => {
-                populateLevels(packingSelect.value);
-            });
+            function populateLevels(levels, targetUnitId = null) {
+                qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
+
+                [...levels].sort((a, b) => a.level - b.level).forEach(lvl => {
+                    const opt = document.createElement('option');
+                    opt.value = lvl.unit_id;
+                    opt.textContent = `${lvl.unit_name} (${Number(lvl.base_qty)})`;
+                    opt.dataset.factor = lvl.base_qty;
+                    if (targetUnitId && String(lvl.unit_id) === String(targetUnitId)) opt.selected =
+                        true;
+                    qtyUnitSelect.appendChild(opt);
+                });
+
+                if (!targetUnitId && qtyUnitSelect.options.length > 1) qtyUnitSelect.selectedIndex = 1;
+
+                const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
+                pcsInput.value = activeOpt?.dataset?.factor || 1;
+                calculateRow(row);
+            }
 
             qtyUnitSelect.addEventListener('change', () => {
                 const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
@@ -1129,11 +1084,10 @@
                 calculateRow(row);
             });
 
-            // Table cells
             const cells = [
                 document.createTextNode(''), codeInput, picker, categoryDisplay, variationSelect,
-                packingSelect, summaryDisplay, cartonInput, qtyUnitSelect,
-                totalWrapper, pricePcInput, costPcInput, salePriceInput, percentInput,
+                packingDisplay, cartonInput,
+                qtyUnitSelect, totalWrapper, priceWrapper, costPcInput, percentInput, salePriceInput,
                 amountInput,
             ];
 
@@ -1147,6 +1101,7 @@
             // Append hidden inputs
             row.appendChild(pcsInput);
             row.appendChild(unitHidden);
+            row.appendChild(packingHidden);
 
             // Action cell
             const actionCell = document.createElement('td');
@@ -1176,7 +1131,7 @@
                 const salePriceEl = row.querySelector('.sale-price');
                 const priceEl = row.querySelector('.price-pc');
                 if (salePriceEl && !Number(salePriceEl.value)) {
-                    salePriceEl.value = Number(priceEl.value || 0).toFixed(2);
+                    syncSaleFromPercent(row);
                 }
 
                 if (product && product.has_variations && product.variations.length) {
@@ -1193,25 +1148,25 @@
                 }
 
                 if (product) {
+                    packingHidden.value = product.default_packing_id ?? '';
+                    const levels = product.packing_levels ?? [];
+                    packingDisplay.value = buildPackingSummary(levels);
+
                     if (product.unit_id) {
                         unitHidden.value = product.unit_id;
                         updateBaseUnitLabel(product.unit_id);
                     }
-                    if (product.default_packing_id) {
-                        packingSelect.value = product.default_packing_id;
-                        populateLevels(product.default_packing_id, data.qty_unit_id || null);
-                    } else if (data.packing_id) {
-                        packingSelect.value = data.packing_id;
-                        populateLevels(data.packing_id, data.qty_unit_id || null);
-                    }
+
+                    populateLevels(levels, pendingQtyUnitId);
+                    pendingQtyUnitId = null;
+                } else {
+                    packingHidden.value = '';
+                    packingDisplay.value = '—';
+                    populateLevels([]);
                 }
 
                 calculateRow(row);
             });
-
-            if (data.packing_id) {
-                populateLevels(data.packing_id, data.qty_unit_id);
-            }
 
             calculateRow(row);
             updateRowNumbers();
@@ -1311,9 +1266,7 @@
                 return;
             }
             if (event.target.classList.contains('price-pc')) {
-                // If price/pc changes, keep the sale price fixed and re-derive %
-                // (Alternative: keep % fixed and re-derive sale price — uncomment if preferred)
-                syncPercentFromSale(row);
+                syncSaleFromPercent(row);;
             }
 
             calculateRow(row);
@@ -1342,7 +1295,7 @@
                 const fields = [
                     ['.product-id', 'product_id'],
                     ['.variation-select', 'product_variation_id'],
-                    ['.packing-select', 'packing_id'],
+                    ['.packing-id', 'packing_id'],
                     ['.qty-unit-select', 'qty_unit_id'],
                     ['.base-unit-id', 'unit_id'],
                     ['.pcs-per-carton', 'pcs_per_carton'],
@@ -1379,9 +1332,9 @@
 
             if (isDecimalField) {
                 const n = parseFloat(raw);
-                input.value = isNaN(n) ? '' : String(n);
+                input.value = isNaN(n) ? '' : String(Math.round(n * 10000) / 10000);
             }
-        }, true); // capture phase so it works for dynamically added inputs too
+        }, true);
 
 
         function recalcCosts() {

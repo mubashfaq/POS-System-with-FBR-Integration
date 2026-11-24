@@ -744,7 +744,7 @@
     white-space: nowrap;
 }
 
-#importProductsTable .total-base-fieldset .total-pcs {
+#importProductsTable .total-base-fieldset input.form-control {
     display: block;
     width: 100%;
     min-width: 0;
@@ -762,7 +762,7 @@
     text-align: right;
 }
 
-#importProductsTable .total-base-fieldset .total-pcs:focus {
-    border: 0;
-    box-shadow: none;
+#importProductsTable .total-base-fieldset input.form-control:focus {
+    border: 0 !important;
+    box-shadow: none !important;
 }

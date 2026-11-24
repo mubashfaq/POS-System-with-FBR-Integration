@@ -13,14 +13,10 @@ class PackingLevel extends Model
         'packing_id',
         'level',
         'unit_id',
-        'contains_qty',
-        'base_qty',
     ];
 
     protected $casts = [
         'level' => 'integer',
-        'contains_qty' => 'decimal:4',
-        'base_qty' => 'decimal:4',
     ];
 
     public function packing()

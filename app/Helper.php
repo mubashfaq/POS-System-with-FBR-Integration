@@ -187,9 +187,7 @@ if (!function_exists('currentUserBusinessApi')) {
             return null;
         }
 
-        return $user->businesses()
-            ->where('businesses.id', $businessId)
-            ->first();
+        return $user->businesses()->where('businesses.id', $businessId)->first();
     }
 }
 
@@ -202,9 +200,7 @@ if (!function_exists('currentRegistrationStatus')) {
             return 'unregistered'; // default
         }
 
-        return strtolower($status) === 'registered'
-            ? 'registered'
-            : 'unregistered';
+        return strtolower($status) === 'registered' ? 'registered' : 'unregistered';
     }
 }
 if (!function_exists('getBusinessType')) {
@@ -214,5 +210,25 @@ if (!function_exists('getBusinessType')) {
         $business = Business::find($business_Id);
         $businessType = $business->business_type;
         return $businessType ? $businessType : null;
+    }
+}
+
+if (!function_exists('format_decimal')) {
+    function format_decimal($value, int $maxDecimals = 4, bool $asFloat = false)
+    {
+        if ($value === null || $value === '') {
+            return $asFloat ? 0.0 : '';
+        }
+
+        $rounded = round((float) $value, $maxDecimals);
+
+        if ($asFloat) {
+            return $rounded;
+        }
+
+        $formatted = number_format($rounded, $maxDecimals, '.', '');
+        $formatted = rtrim(rtrim($formatted, '0'), '.');
+
+        return $formatted === '' || $formatted === '-' ? '0' : $formatted;
     }
 }

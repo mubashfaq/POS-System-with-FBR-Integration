@@ -5,18 +5,32 @@ namespace App\Services;
 use App\Models\Packing;
 use App\Models\PackingLevel;
 use App\Models\Product;
+use App\Models\ProductPackingLevel;
 use Illuminate\Validation\ValidationException;
 
 class UomConverter
 {
-    public static function resolve(int $packingId, int $unitId): PackingLevel
+    public static function resolve(int $packingId, int $unitId, ?int $productId = null)
     {
+        if ($productId) {
+            $prodLevel = ProductPackingLevel::where('product_id', $productId)->where('unit_id', $unitId)->first();
+            if ($prodLevel) {
+                return $prodLevel;
+            }
+        }
+
+        $prodLevel = ProductPackingLevel::where('packing_id', $packingId)->where('unit_id', $unitId)->first();
+        if ($prodLevel) {
+            return $prodLevel;
+        }
+
         return PackingLevel::where('packing_id', $packingId)->where('unit_id', $unitId)->firstOrFail();
     }
 
-    public static function toBase(int $packingId, int $unitId, float $qty): array
+    public static function toBase(int $packingId, int $unitId, float $qty, ?int $productId = null): array
     {
-        $f = (float) self::resolve($packingId, $unitId)->base_qty;
+        $level = self::resolve($packingId, $unitId, $productId);
+        $f = (float) ($level->base_qty ?? 1);
         return [
             'factor' => $f,
             'total_base' => round($qty * $f, 4),

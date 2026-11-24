@@ -1,6 +1,6 @@
 {
   "resources/js/app.css": {
-    "file": "assets/app-21174f94.css",
+    "file": "assets/app-227e5115.css",
     "src": "resources/js/app.css"
   },
   "resources/js/app.jsx": {
@@ -9,9 +9,9 @@
       "assets/beep-02-4c77c523.mp3"
     ],
     "css": [
-      "assets/app-21174f94.css"
+      "assets/app-227e5115.css"
     ],
-    "file": "assets/app-e12fdc8a.js",
+    "file": "assets/app-a36a185c.js",
     "isEntry": true,
     "src": "resources/js/app.jsx"
   },

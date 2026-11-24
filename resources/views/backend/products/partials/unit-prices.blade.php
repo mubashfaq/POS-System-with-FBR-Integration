@@ -1,40 +1,44 @@
 @php
-    // Existing prices for edit form
-    $unitPriceValues = [];
+    $existingPackingLevels = [];
+    $oldPackingLevels = old('packing_levels');
 
-    // Preserve submitted values after validation errors
-    $oldUnitPrices = old('unit_prices');
-
-    if (is_array($oldUnitPrices)) {
-        foreach ($oldUnitPrices as $price) {
-            if (isset($price['unit_id'])) {
-                $unitPriceValues[$price['unit_id']] = $price['sale_price'] ?? '';
+    if (is_array($oldPackingLevels)) {
+        foreach ($oldPackingLevels as $item) {
+            if (isset($item['unit_id'])) {
+                $existingPackingLevels[$item['unit_id']] = [
+                    'contains_qty' => $item['contains_qty'] ?? null,
+                ];
             }
         }
-    } elseif (isset($product) && $product) {
-        $unitPriceValues = $product->unitPrices->pluck('sale_price', 'unit_id')->all();
+    } elseif (isset($product) && $product && $product->packingLevels) {
+        foreach ($product->packingLevels as $level) {
+            $existingPackingLevels[$level->unit_id] = [
+                'contains_qty' => (float) $level->contains_qty,
+                'base_qty' => (float) $level->base_qty,
+            ];
+        }
     }
 @endphp
 
-{{-- ========== PACKAGING UNIT PRICES ========== --}}
+{{-- ========== PACKAGING LEVELS & QUANTITIES ========== --}}
 <div id="unitPricesCard" style="display: none;">
 
     <div class="unit-prices-header">
         <div class="unit-prices-heading">
             <div class="unit-prices-icon">
-                <i class="fas fa-money-bill-wave"></i>
+                <i class="fas fa-boxes"></i>
             </div>
 
             <div>
-                <h6 class="unit-prices-title">Packaging Unit Prices</h6>
+                <h6 class="unit-prices-title">Packaging Levels & Quantities</h6>
                 <p class="unit-prices-description">
-                    Set custom sale prices for each packaging unit.
+                    Configure packaging quantities for this product. Sale prices are automatically calculated from the product price.
                 </p>
             </div>
         </div>
 
         <span class="unit-prices-badge">
-            <i class="fas fa-info-circle mr-1"></i> Optional
+            <i class="fas fa-layer-group mr-1"></i> Multi-Level Packaging
         </span>
     </div>
 
@@ -43,8 +47,7 @@
         <div class="unit-prices-info">
             <i class="fas fa-lightbulb"></i>
             <span>
-                Leave the price blank to automatically calculate it using
-                <strong>Base Price × Conversion Factor</strong>.
+                Enter the quantity each level contains of the next unit. The base unit (lowest level) is automatically assigned as this product's base unit. Prices are derived as <strong>Product Price &times; Conversion Factor</strong>.
             </span>
         </div>
 
@@ -52,9 +55,10 @@
             <table class="table unit-prices-table">
                 <thead>
                     <tr>
-                        <th>Packaging Unit</th>
-                        <th>Factor (Base Qty)</th>
-                        <th style="min-width: 230px;">Custom Sale Price</th>
+                        <th style="width: 28%;">Packaging Level</th>
+                        <th style="width: 28%;">Contains Quantity</th>
+                        <th style="width: 22%;">Base Quantity</th>
+                        <th style="width: 22%;">Calculated Sale Price</th>
                     </tr>
                 </thead>
 
@@ -62,37 +66,29 @@
             </table>
         </div>
 
-        <div class="unit-prices-help">
-            <i class="fas fa-info-circle"></i>
-            Custom prices override the automatically calculated prices for the respective units.
-        </div>
-
     </div>
 </div>
 
 @push('style')
     <style>
-        /* ===============================
-                       PACKAGING UNIT PRICES
-                    =============================== */
-
         #unitPricesCard {
-            background: #fff;
-            border: 1px solid #e8e8e8;
-            border-radius: 14px;
+            margin-top: 24px;
+            margin-bottom: 24px;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            background: #ffffff;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, .05);
             overflow: hidden;
-            box-shadow: 0 3px 15px rgba(0, 0, 0, .04);
-            margin-top: 18px;
-            margin-bottom: 20px;
         }
 
         #unitPricesCard .unit-prices-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 15px;
-            padding: 18px 22px;
-            border-bottom: 1px solid #eeeeee;
+            gap: 16px;
+            padding: 16px 20px;
+            background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+            border-bottom: 1px solid #e2e8f0;
         }
 
         #unitPricesCard .unit-prices-heading {
@@ -102,179 +98,167 @@
         }
 
         #unitPricesCard .unit-prices-icon {
-            width: 42px;
-            height: 42px;
-            display: flex;
+            display: inline-flex;
+            width: 38px;
+            height: 38px;
             align-items: center;
             justify-content: center;
-            flex-shrink: 0;
             border-radius: 10px;
-            background: #fff3e8;
+            background: rgba(253, 104, 2, .12);
             color: #fd6802;
-            font-size: 17px;
+            font-size: 16px;
+            flex-shrink: 0;
         }
 
         #unitPricesCard .unit-prices-title {
             margin: 0;
-            color: #333;
-            font-size: 15px;
+            color: #0f172a;
+            font-size: 14px;
             font-weight: 700;
         }
 
         #unitPricesCard .unit-prices-description {
-            margin: 4px 0 0;
-            color: #888;
-            font-size: 11px;
+            margin: 3px 0 0;
+            color: #64748b;
+            font-size: 12px;
         }
 
         #unitPricesCard .unit-prices-badge {
             display: inline-flex;
             align-items: center;
-            padding: 6px 10px;
-            border-radius: 7px;
-            background: #fff3e8;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: #fff3eb;
             color: #fd6802;
             font-size: 11px;
             font-weight: 600;
-            white-space: nowrap;
+            letter-spacing: .3px;
+            border: 1px solid rgba(253, 104, 2, .2);
         }
 
         #unitPricesCard .unit-prices-body {
-            padding: 20px 22px;
+            padding: 18px 20px 20px;
         }
 
         #unitPricesCard .unit-prices-info {
             display: flex;
             align-items: flex-start;
-            gap: 9px;
-            margin-bottom: 15px;
-            padding: 11px 13px;
-            border: 1px solid #f3dfcf;
+            gap: 10px;
+            margin-bottom: 16px;
+            padding: 12px 14px;
             border-radius: 8px;
-            background: #fffaf6;
-            color: #76513b;
-            font-size: 11px;
-            line-height: 1.6;
+            background: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            color: #166534;
+            font-size: 12px;
+            line-height: 1.55;
         }
 
         #unitPricesCard .unit-prices-info i {
             margin-top: 2px;
-            color: #fd6802;
+            color: #16a34a;
         }
 
         #unitPricesCard .unit-prices-table-container {
-            border: 1px solid #e5e5e5;
-            border-radius: 9px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
             overflow: hidden;
         }
 
         #unitPricesCard .unit-prices-table {
             width: 100%;
-            margin: 0;
+            margin-bottom: 0;
             border-collapse: separate;
             border-spacing: 0;
-            font-size: 12px;
         }
 
         #unitPricesCard .unit-prices-table thead th {
-            padding: 12px 14px;
-            border: 0;
-            border-bottom: 1px solid #e5e5e5;
-            background: #f8f8f8;
-            color: #555;
+            padding: 11px 14px;
+            background: #f8fafc;
+            color: #475569;
             font-size: 11px;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: .3px;
-            white-space: nowrap;
+            letter-spacing: .4px;
+            border-bottom: 1px solid #e2e8f0;
+            border-top: none;
         }
 
         #unitPricesCard .unit-prices-table tbody td {
             padding: 12px 14px;
-            border: 0;
-            border-bottom: 1px solid #eeeeee;
-            color: #444;
             vertical-align: middle;
+            border-top: 1px solid #f1f5f9;
+            color: #1e293b;
+            font-size: 13px;
         }
 
         #unitPricesCard .unit-prices-table tbody tr:last-child td {
-            border-bottom: 0;
+            border-bottom: none;
         }
 
         #unitPricesCard .unit-prices-table tbody tr:hover {
-            background: #fffaf6;
+            background-color: #fafbfc;
+        }
+
+        #unitPricesCard .unit-level-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: #f1f5f9;
+            color: #475569;
+            font-size: 11px;
+            font-weight: 700;
+            margin-right: 6px;
         }
 
         #unitPricesCard .unit-price-unit {
-            color: #333;
-            font-size: 13px;
-            font-weight: 600;
+            font-weight: 700;
+            color: #0f172a;
         }
 
         #unitPricesCard .unit-price-short-name {
+            color: #94a3b8;
+            font-size: 12px;
             margin-left: 4px;
-            color: #888;
-            font-size: 11px;
         }
 
         #unitPricesCard .unit-price-factor {
-            display: inline-block;
-            padding: 5px 9px;
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 10px;
             border-radius: 6px;
-            background: #f3f4f6;
-            color: #596273;
-            font-size: 11px;
+            background: #eff6ff;
+            color: #1d4ed8;
             font-weight: 600;
-            white-space: nowrap;
+            font-size: 12px;
+        }
+
+        #unitPricesCard .unit-price-val {
+            font-weight: 700;
+            color: #166534;
+            font-size: 13px;
         }
 
         #unitPricesCard .unit-price-input {
-            height: 36px;
-            border: 1px solid #dddddd;
-            border-radius: 7px;
-            color: #333;
-            font-size: 12px;
-            box-shadow: none;
+            max-width: 130px;
+            height: 38px;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            font-size: 13px;
+            font-weight: 600;
+            color: #0f172a;
+            padding: 6px 10px;
         }
 
         #unitPricesCard .unit-price-input:focus {
             border-color: #fd6802;
-            box-shadow: 0 0 0 2px rgba(253, 104, 2, .08);
+            box-shadow: 0 0 0 3px rgba(253, 104, 2, .12);
         }
 
-        #unitPricesCard .unit-price-input::placeholder {
-            color: #aaa;
-            font-size: 11px;
-        }
-
-        #unitPricesCard .unit-prices-help {
-            display: flex;
-            align-items: flex-start;
-            gap: 7px;
-            margin-top: 12px;
-            color: #888;
-            font-size: 11px;
-            line-height: 1.5;
-        }
-
-        #unitPricesCard .unit-prices-help i {
-            margin-top: 2px;
-            color: #fd6802;
-        }
-
-        @media (max-width: 768px) {
+        @media (max-width: 767.98px) {
             #unitPricesCard .unit-prices-header {
-                align-items: flex-start;
                 flex-direction: column;
-                padding: 15px;
-            }
-
-            #unitPricesCard .unit-prices-body {
-                padding: 15px;
-            }
-
-            #unitPricesCard .unit-prices-table {
-                min-width: 600px;
+                align-items: flex-start;
             }
         }
     </style>
@@ -282,13 +266,10 @@
 
 @push('script')
     <script>
-        // ===============================
-        // PACKING & UNIT PRICES
-        // Shared: Create + Edit Product
-        // ===============================
-
-        $(function() {
-            const existingUnitPrices = @json($unitPriceValues);
+        $(document).ready(function() {
+            const existingPackingLevels = @json($existingPackingLevels);
+            const currentProductId = @json(isset($product) && $product ? $product->id : null);
+            let currentLevelsData = [];
 
             function escapeHtml(value) {
                 return String(value ?? '').replace(/[&<>"']/g, function(char) {
@@ -298,38 +279,61 @@
                         '>': '&gt;',
                         '"': '&quot;',
                         "'": '&#039;'
-                    } [char];
+                    }[char];
                 });
             }
 
-            function filterPackings() {
-                const selectedUnit = $('#product_unit_id').val();
-                const packingSelect = $('#default_packing_id');
-                const currentPacking = packingSelect.val();
+            function getProductBasePrice() {
+                const discountedInput = $('input[name="discounted_price"]');
+                const priceInput = $('input[name="price"]');
+                const discVal = discountedInput.length ? parseFloat(discountedInput.val()) : NaN;
+                const priceVal = priceInput.length ? parseFloat(priceInput.val()) : NaN;
 
-                let currentValid = false;
+                if (!isNaN(discVal) && discVal > 0) return discVal;
+                if (!isNaN(priceVal) && priceVal > 0) return priceVal;
+                return 0;
+            }
 
-                packingSelect.find('option').each(function() {
-                    if (!this.value) {
-                        this.disabled = false;
-                        return;
+            function recalculateCascade() {
+                if (!currentLevelsData || !currentLevelsData.length) return;
+
+                const n = currentLevelsData.length;
+                // Last level is always base unit with factor = 1
+                const baseQuantities = new Array(n).fill(1);
+
+                // Read input values
+                const containsValues = [];
+                for (let i = 0; i < n; i++) {
+                    if (i === n - 1) {
+                        containsValues.push(1);
+                    } else {
+                        const input = $(`#contains_qty_${i}`);
+                        const val = parseFloat(input.val());
+                        containsValues.push(!isNaN(val) && val > 0 ? val : 1);
+                    }
+                }
+
+                // Cascade backwards from base unit (n-1) to level 0 (largest)
+                for (let i = n - 2; i >= 0; i--) {
+                    baseQuantities[i] = containsValues[i] * baseQuantities[i + 1];
+                }
+
+                const basePrice = getProductBasePrice();
+                const baseUnitTitle = currentLevelsData[n - 1]?.name || 'Base Unit';
+
+                for (let i = 0; i < n; i++) {
+                    const factor = baseQuantities[i];
+                    const factorSpan = $(`#base_qty_text_${i}`);
+                    if (factorSpan.length) {
+                        factorSpan.text(`${factor} ${baseUnitTitle}`);
                     }
 
-                    const baseUnit = $(this).data('base-unit');
-
-                    const isValid = selectedUnit && String(baseUnit) === String(selectedUnit);
-
-                    // this.disabled = !isValid;
-
-                    if (isValid && this.value === currentPacking) {
-                        currentValid = true;
+                    const priceSpan = $(`#calc_price_${i}`);
+                    if (priceSpan.length) {
+                        const unitSalePrice = (basePrice * factor).toFixed(2);
+                        priceSpan.text(`Rs. ${Number(unitSalePrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
                     }
-                });
-
-                // if (!currentValid && currentPacking) {
-                //     packingSelect.val('').trigger('change.select2');
-                //     loadPackingLevels('');
-                // }
+                }
             }
 
             function loadPackingLevels(packingId) {
@@ -339,90 +343,138 @@
                 if (!packingId) {
                     card.hide();
                     rows.empty();
+                    currentLevelsData = [];
                     return;
                 }
 
-                $.get(`/admin/packings/${encodeURIComponent(packingId)}/levels`)
+                let url = `/admin/packings/${encodeURIComponent(packingId)}/levels`;
+                if (currentProductId) {
+                    url += `?product_id=${encodeURIComponent(currentProductId)}`;
+                }
+
+                $.get(url)
                     .done(function(res) {
                         rows.empty();
 
                         if (!res.levels || !res.levels.length) {
                             card.hide();
+                            currentLevelsData = [];
                             return;
                         }
 
+                        currentLevelsData = res.levels;
+                        const n = currentLevelsData.length;
+
+                        // Auto-assign product unit to packing base unit if available
+                        if (res.base_unit_id) {
+                            const unitSelect = $('#product_unit_id');
+                            if (unitSelect.length && String(unitSelect.val()) !== String(res.base_unit_id)) {
+                                unitSelect.val(res.base_unit_id).trigger('change.select2');
+                            }
+                        }
+
                         res.levels.forEach(function(lvl, idx) {
-                            const existingVal = existingUnitPrices[lvl.unit_id] !== undefined ?
-                                existingUnitPrices[lvl.unit_id] : '';
+                            const isLast = idx === n - 1;
+                            const existing = existingPackingLevels[lvl.unit_id];
+                            let defaultContains = '';
+                            if (isLast) {
+                                defaultContains = 1;
+                            } else if (existing && existing.contains_qty) {
+                                defaultContains = existing.contains_qty;
+                            } else if (lvl.contains_qty) {
+                                defaultContains = lvl.contains_qty;
+                            } else {
+                                defaultContains = 1;
+                            }
+
+                            const nextUnitName = !isLast && res.levels[idx + 1] ? res.levels[idx + 1].name : '';
 
                             const row = `
                             <tr>
                                 <td>
-                                    <span class="unit-price-unit">
-                                        ${escapeHtml(lvl.name)}
-                                    </span>
-
-                                    <span class="unit-price-short-name">
-                                        (${escapeHtml(lvl.short_name)})
-                                    </span>
-
-                                    <input
-                                        type="hidden"
-                                        name="unit_prices[${idx}][unit_id]"
-                                        value="${escapeHtml(lvl.unit_id)}">
+                                    <span class="unit-level-badge">Level ${idx + 1}</span>
+                                    <span class="unit-price-unit">${escapeHtml(lvl.name)}</span>
+                                    <span class="unit-price-short-name">(${escapeHtml(lvl.short_name)})</span>
+                                    ${isLast ? '<span class="badge badge-success ml-2">Base Unit</span>' : ''}
+                                    <input type="hidden" name="packing_levels[${idx}][unit_id]" value="${escapeHtml(lvl.unit_id)}">
+                                    <input type="hidden" name="packing_levels[${idx}][level]" value="${idx + 1}">
                                 </td>
-
                                 <td>
-                                    <span class="unit-price-factor">
-                                        ${escapeHtml(lvl.base_qty)} Base Units
+                                    ${isLast ? `
+                                        <div class="d-flex align-items-center text-muted font-weight-bold">
+                                            <i class="fas fa-check-circle text-success mr-2"></i> 1 (Base Unit)
+                                            <input type="hidden" name="packing_levels[${idx}][contains_qty]" value="1">
+                                        </div>
+                                    ` : `
+                                        <div class="d-flex align-items-center">
+                                            <input
+                                                type="number"
+                                                step="0.0001"
+                                                min="0.0001"
+                                                id="contains_qty_${idx}"
+                                                name="packing_levels[${idx}][contains_qty]"
+                                                value="${escapeHtml(defaultContains)}"
+                                                class="form-control unit-price-input contains-qty-input mr-2"
+                                                placeholder="e.g. 12"
+                                                required>
+                                            <small class="text-muted">of ${escapeHtml(nextUnitName)}</small>
+                                        </div>
+                                    `}
+                                </td>
+                                <td>
+                                    <span class="unit-price-factor" id="base_qty_text_${idx}">
+                                        ${escapeHtml(lvl.base_qty || 1)} Base Units
                                     </span>
                                 </td>
-
                                 <td>
-                                    <input
-                                        type="number"
-                                        step="0.0001"
-                                        min="0"
-                                        name="unit_prices[${idx}][sale_price]"
-                                        value="${escapeHtml(existingVal)}"
-                                        class="form-control unit-price-input"
-                                        placeholder="Leave blank for automatic price">
+                                    <span class="unit-price-val" id="calc_price_${idx}">
+                                        Rs. 0.00
+                                    </span>
                                 </td>
                             </tr>
-                        `;
+                            `;
 
                             rows.append(row);
                         });
 
                         card.show();
+                        recalculateCascade();
                     })
                     .fail(function() {
                         card.hide();
                         rows.empty();
-
-                        console.error('Unable to load packing levels.');
+                        currentLevelsData = [];
                     });
             }
 
-            $('#product_unit_id')
-                .off('change.unitPrices')
-                .on('change.unitPrices', function() {
-                    filterPackings();
+            // Sync base unit when default packing is selected
+            $('#default_packing_id')
+                .off('change.packingLevels')
+                .on('change.packingLevels', function() {
+                    const packingId = $(this).val();
+                    const selectedOpt = $(this).find('option:selected');
+                    const baseUnit = selectedOpt.data('base-unit');
+
+                    if (baseUnit) {
+                        $('#product_unit_id').val(baseUnit).trigger('change.select2');
+                    }
+
+                    loadPackingLevels(packingId);
                 });
 
-            $('#default_packing_id')
-                .off('change.unitPrices')
-                .on('change.unitPrices', function() {
-                    loadPackingLevels($(this).val());
-                });
+            // Recalculate on quantity or price changes
+            $(document).on('input change', '.contains-qty-input', function() {
+                recalculateCascade();
+            });
+
+            $('input[name="price"], input[name="discounted_price"], input[name="discount"]').on('input change', function() {
+                recalculateCascade();
+            });
 
             // Initial setup
-            filterPackings();
-
-            const selectedPacking = $('#default_packing_id').val();
-
-            if (selectedPacking) {
-                loadPackingLevels(selectedPacking);
+            const initialPacking = $('#default_packing_id').val();
+            if (initialPacking) {
+                loadPackingLevels(initialPacking);
             }
         });
     </script>

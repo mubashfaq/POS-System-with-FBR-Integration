@@ -206,6 +206,23 @@ class ImportController extends Controller
 
         foreach ($desired as $key => $line) {
             $existing = $existingItems->get($key);
+
+            // Stock check for products with packaging:
+            $product = $line['product'];
+            $variation = $line['variation'];
+            if (!$existing && (!empty($product->default_packing_id) || $product->packingLevels()->exists())) {
+                $otherStock = PurchaseItem::where('product_id', $product->id)
+                    ->when($variation, fn($q) => $q->where('product_variation_id', $variation->id))
+                    ->when($purchase, fn($q) => $q->where('purchase_id', '!=', $purchase->id))
+                    ->where('remaining_qty', '>', 0.0001)
+                    ->exists();
+
+                if ($otherStock || (float) ($product->quantity ?? 0) > 0.0001) {
+                    $label = $product->name . ($variation ? ' – ' . $variation->label : '');
+                    $errors[] = "Product '{$label}' has packaging and already has active stock remaining. You must finish existing stock before adding more stock to this product, or create a new product.";
+                }
+            }
+
             if (!$existing)
                 continue;
 
@@ -519,7 +536,8 @@ class ImportController extends Controller
             ->with(['baseUnit', 'levels.unit'])
             ->where(function ($q) use ($businessId) {
                 $q->where('business_id', $businessId);
-                if (!$businessId) $q->orWhereNull('business_id');
+                if (!$businessId)
+                    $q->orWhereNull('business_id');
             })->get();
         $currencies = Currency::get(['id', 'code', 'name', 'symbol']);
         $nextImportNo = $this->peekNextImportNumber($businessId);
@@ -570,7 +588,8 @@ class ImportController extends Controller
             ->with(['baseUnit', 'levels.unit'])
             ->where(function ($q) use ($businessId) {
                 $q->where('business_id', $businessId);
-                if (!$businessId) $q->orWhereNull('business_id');
+                if (!$businessId)
+                    $q->orWhereNull('business_id');
             })->get();
 
         $import->load('expenses.category', 'products.product', 'products.unit', 'products.qtyUnit', 'products.packing.levels.unit', 'products.variation');
@@ -670,7 +689,8 @@ class ImportController extends Controller
     protected function normalizeImportRows(array $rows, int $businessId): array
     {
         foreach ($rows as $i => $row) {
-            if (empty($row['product_id'])) continue;
+            if (empty($row['product_id']))
+                continue;
             $product = Product::where('business_id', $businessId)->findOrFail($row['product_id']);
             $entered = (float) ($row['ctn_qty'] ?? 0);
 
@@ -678,8 +698,8 @@ class ImportController extends Controller
                 UomConverter::assertPackingMatchesProduct((int) $row['packing_id'], $product);
                 $c = UomConverter::toBase((int) $row['packing_id'], (int) $row['qty_unit_id'], $entered);
                 $rows[$i]['pcs_per_carton'] = $c['factor'];
-                $rows[$i]['total_pcs']      = $c['total_base'];
-                $rows[$i]['unit_id']        = $product->unit_id;
+                $rows[$i]['total_pcs'] = $c['total_base'];
+                $rows[$i]['unit_id'] = $product->unit_id;
             } else { // legacy payload
                 $rows[$i]['total_pcs'] = round((float) ($row['pcs_per_carton'] ?? 0) * $entered, 4);
             }
@@ -843,11 +863,13 @@ class ImportController extends Controller
         $businessId = $this->getBusinessId();
         $term = trim((string) $request->input('q', ''));
 
-        $query = Product::where('business_id', $businessId)
-            ->where('status', 1)
-            ->select('id', 'name', 'sku', 'has_variations', 'category_id', 'unit_id', 'default_packing_id');
+        $query = Product::where('business_id', $businessId)->where('status', 1)
+            ->select('id', 'name', 'sku', 'has_variations', 'category_id', 'unit_id', 'default_packing_id')
+            ->with(['packingLevels' => fn($q) => $q->orderBy('level'), 'packingLevels.unit:id,title']);
 
-        if ($term !== '') {
+        if ($request->filled('id')) {
+            $query->where('id', (int) $request->input('id'));
+        } elseif ($term !== '') {
             $query->where(function ($q) use ($term) {
                 $q->where('name', 'like', "%{$term}%")
                     ->orWhere('sku', 'like', "%{$term}%");
@@ -858,11 +880,8 @@ class ImportController extends Controller
         $products = $query->orderBy('name')->limit(30)->get();
 
         // Load variations ONLY for the products we're returning (not the whole catalogue).
-        $variations = ProductVariation::where('business_id', $businessId)
-            ->whereIn('product_id', $products->pluck('id'))
-            ->with(['values:id,value'])                 // <-- important
-            ->get(['id', 'product_id'])                 // <-- real columns only
-            ->groupBy('product_id');
+        $variations = ProductVariation::where('business_id', $businessId)->whereIn('product_id', $products->pluck('id'))
+            ->with(['values:id,value'])->get(['id', 'product_id'])->groupBy('product_id');
 
         return response()->json([
             'results' => $products->map(fn($p) => [
@@ -872,11 +891,18 @@ class ImportController extends Controller
                 'category_id' => $p->category_id ?? null,
                 'unit_id' => $p->unit_id,
                 'default_packing_id' => $p->default_packing_id,
+                'packing_levels' => $p->packingLevels->map(fn($l) => [
+                    'unit_id' => $l->unit_id,
+                    'unit_name' => $l->unit?->title ?? 'Unit',
+                    'level' => $l->level,
+                    'contains_qty' => (float) $l->contains_qty,
+                    'base_qty' => (float) $l->base_qty,
+                ])->values(),
                 'has_variations' => (bool) $p->has_variations,
                 'variations' => $p->has_variations
                     ? ($variations[$p->id] ?? collect())->map(fn($v) => [
                         'id' => $v->id,
-                        'label' => $v->label,           // accessor -> uses `values`
+                        'label' => $v->label,
                     ])->values()
                     : [],
             ])->values(),

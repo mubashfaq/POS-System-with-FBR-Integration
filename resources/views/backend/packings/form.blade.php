@@ -16,19 +16,18 @@
     if (!$initialLevels) {
         $initialLevels = $isEdit
             ? $packing->levels
+                ->sortBy('level')
                 ->map(
                     fn($level) => [
                         'unit_id' => $level->unit_id,
-                        'contains_qty' => (float) $level->contains_qty,
                     ],
                 )
                 ->values()
                 ->all()
             : [
-                ['unit_id' => $units->values()->get(0)?->id ?? '', 'contains_qty' => 10],
+                ['unit_id' => $units->values()->get(0)?->id ?? ''],
                 [
                     'unit_id' => $units->values()->get(1)?->id ?? ($units->values()->get(0)?->id ?? ''),
-                    'contains_qty' => '',
                 ],
             ];
     }
@@ -234,7 +233,7 @@
 
         .packing-page .level-card {
             display: grid;
-            grid-template-columns: 54px minmax(170px, 1fr) minmax(190px, 1fr) 42px;
+            grid-template-columns: 54px minmax(200px, 1fr) 42px;
             align-items: center;
             gap: 14px;
             padding: 15px;
@@ -555,29 +554,17 @@
                         <i class="fas fa-info-circle"></i>
                         <div>
                             <strong>How it works:</strong>
-                            Start with the largest packing and move down to the smallest unit.
-                            The last level is always the base unit and contains 1.
-                            You can configure up to 3 levels.
+                            Start with the largest packaging level and move down to the smallest unit (Base Unit).
+                            Specific quantities are configured per product. You can configure up to 3 levels.
                         </div>
                     </div>
-
-                    @if ($errors->has('levels') || $errors->has('levels.*'))
-                        <div class="alert alert-danger py-2 small">
-                            Please review the packing hierarchy fields below.
-                            @foreach ($errors->get('levels.*') as $messages)
-                                @foreach ($messages as $message)
-                                    <div>{{ $message }}</div>
-                                @endforeach
-                            @endforeach
-                        </div>
-                    @endif
 
                     <div id="levelsList" class="level-list"></div>
 
                     <div class="packing-preview">
-                        <span class="preview-icon"><i class="fas fa-calculator"></i></span>
+                        <span class="preview-icon"><i class="fas fa-layer-group"></i></span>
                         <div>
-                            <span class="preview-label">Live Conversion Preview</span>
+                            <span class="preview-label">Live Hierarchy Preview</span>
                             <div id="summaryPreview" class="preview-value">-</div>
                         </div>
                     </div>
@@ -609,11 +596,9 @@
 
             if (!Array.isArray(levels) || levels.length === 0) {
                 levels = [{
-                    unit_id: availableUnits[0]?.id || '',
-                    contains_qty: 10
+                    unit_id: availableUnits[0]?.id || ''
                 }, {
-                    unit_id: availableUnits[1]?.id || availableUnits[0]?.id || '',
-                    contains_qty: ''
+                    unit_id: availableUnits[1]?.id || availableUnits[0]?.id || ''
                 }];
             }
 
@@ -628,13 +613,7 @@
 
             function getUnitTitle(id) {
                 const unit = availableUnits.find(item => String(item.id) === String(id));
-                return unit ? unit.title : 'Unit';
-            }
-
-            function formatQuantity(value) {
-                const number = Number(value);
-                if (!Number.isFinite(number)) return '0';
-                return Number.isInteger(number) ? String(number) : String(Number(number.toFixed(4)));
+                return unit ? unit.title : '';
             }
 
             function updatePreview() {
@@ -643,19 +622,8 @@
                     return;
                 }
 
-                const quantities = new Array(levels.length).fill(1);
-
-                for (let i = levels.length - 2; i >= 0; i--) {
-                    const contains = Number.parseFloat(levels[i].contains_qty);
-                    quantities[i] = (Number.isFinite(contains) && contains > 0 ? contains : 1) * quantities[i + 1];
-                }
-
-                const topQuantity = quantities[0];
-
-                summaryPreview.textContent = levels.map((level, index) => {
-                    const ratio = quantities[index] > 0 ? topQuantity / quantities[index] : 0;
-                    return `${formatQuantity(ratio)} ${getUnitTitle(level.unit_id)}`;
-                }).join(' = ');
+                const names = levels.map(level => getUnitTitle(level.unit_id)).filter(Boolean);
+                summaryPreview.textContent = names.length ? names.join(' → ') : '-';
             }
 
             function renderLevels() {
@@ -676,7 +644,7 @@
                 <div class="level-number">${index + 1}</div>
 
                 <div class="level-field unit-field">
-                    <label>Unit ${index === 0 ? '(Largest)' : isLast ? '(Base Unit)' : ''}</label>
+                    <label>Level ${index + 1} Unit ${index === 0 ? '(Largest Unit)' : isLast ? '(Base Unit)' : ''}</label>
                     <select
                         name="levels[${index}][unit_id]"
                         class="form-control unit-select"
@@ -689,37 +657,12 @@
                     ${isUsed ? `<input type="hidden" name="levels[${index}][unit_id]" value="${escapeHtml(level.unit_id)}">` : ''}
                 </div>
 
-                <div class="level-field quantity-field">
-                    <label>${isLast ? 'Base Quantity' : 'Contains Quantity'}</label>
-                    ${isLast ? `
-                                                            <div class="base-unit-label">
-                                                                <i class="fas fa-check-circle"></i>
-                                                                1 ${escapeHtml(getUnitTitle(level.unit_id))} (Base Unit)
-                                                            </div>
-                                                            <input type="hidden" name="levels[${index}][contains_qty]" value="1">
-                                                        ` : `
-                                                            <div class="quantity-control">
-                                                                <input
-                                                                    type="number"
-                                                                    step="0.0001"
-                                                                    min="0.0001"
-                                                                    name="levels[${index}][contains_qty]"
-                                                                    class="form-control qty-input"
-                                                                    data-index="${index}"
-                                                                    value="${escapeHtml(level.contains_qty ?? '')}"
-                                                                    placeholder="e.g. 12"
-                                                                    ${isUsed ? 'readonly' : 'required'}>
-                                                                <span class="quantity-suffix">of next unit</span>
-                                                            </div>
-                                                        `}
-                </div>
-
                 <div class="level-action text-center">
                     ${!isUsed && isLast && levels.length > 1 ? `
-                                                            <button type="button" class="remove-level" title="Remove base level" aria-label="Remove base level">
-                                                                <i class="fas fa-trash-alt"></i>
-                                                            </button>
-                                                        ` : ''}
+                        <button type="button" class="remove-level" title="Remove level" aria-label="Remove level">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    ` : ''}
                 </div>
             `;
 
@@ -741,13 +684,8 @@
                     const nextUnit = availableUnits.find(unit => !usedIds.includes(String(unit.id))) ||
                         availableUnits[0];
 
-                    if (levels.length && !levels[levels.length - 1].contains_qty) {
-                        levels[levels.length - 1].contains_qty = 10;
-                    }
-
                     levels.push({
-                        unit_id: nextUnit?.id || '',
-                        contains_qty: ''
+                        unit_id: nextUnit?.id || ''
                     });
 
                     renderLevels();
@@ -768,14 +706,6 @@
                     const index = Number(event.target.dataset.index);
                     levels[index].unit_id = event.target.value;
                     renderLevels();
-                }
-            });
-
-            levelsList.addEventListener('input', function(event) {
-                if (event.target.matches('.qty-input')) {
-                    const index = Number(event.target.dataset.index);
-                    levels[index].contains_qty = event.target.value;
-                    updatePreview();
                 }
             });
 

@@ -1151,7 +1151,7 @@ class OrderController extends Controller
             if ($cart->packing_id) {
                 UomConverter::assertPackingMatchesProduct((int) $cart->packing_id, $product);
                 $entered = (float) $cart->entered_qty;
-                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered);
+                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered, $product->id);
                 $factor = $c['factor'];
                 $qty = $c['total_base'];
                 $packingId = (int) $cart->packing_id;
@@ -2409,7 +2409,7 @@ class OrderController extends Controller
             $factor = 1.0;
             if ($cart->packing_id) {
                 $entered = (float) $cart->entered_qty;
-                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered);
+                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered, $product->id);
                 $factor = $c['factor'];
                 $qty = $c['total_base'];
                 $unitPrice = $cart->entered_unit_price

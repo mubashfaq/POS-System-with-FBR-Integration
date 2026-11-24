@@ -22,18 +22,22 @@ class ProductResource extends JsonResource
         $stockDisplay = $baseDisplay;
         $packingLevels = [];
 
-        if ($this->defaultPacking) {
+        $levels = null;
+        if ($this->relationLoaded('packingLevels') && $this->packingLevels && $this->packingLevels->isNotEmpty()) {
+            $levels = $this->packingLevels->sortBy('level');
+        } elseif ($this->defaultPacking && $this->defaultPacking->levels) {
             $levels = $this->defaultPacking->levels->sortBy('level');
+        }
+
+        if ($levels && $levels->isNotEmpty()) {
             $remaining = $totalStock;
             $parts = [];
+            $baseProductPrice = (float) ($this->discounted_price > 0 ? $this->discounted_price : $this->price);
 
             foreach ($levels as $level) {
-                $bQty = (float) $level->base_qty;
+                $bQty = (float) ($level->base_qty ?? 1.0);
                 $uTitle = $level->unit?->title ?? 'Unit';
-
-                $unitPrice = $this->unitPrices?->firstWhere('unit_id', $level->unit_id)?->sale_price;
-                $baseProductPrice = (float) ($this->discounted_price ?: $this->price);
-                $suggestedPrice = $unitPrice !== null ? (float) $unitPrice : round($baseProductPrice * $bQty, 2);
+                $suggestedPrice = round($baseProductPrice * $bQty, 2);
 
                 $packingLevels[] = [
                     'unit_id' => $level->unit_id,

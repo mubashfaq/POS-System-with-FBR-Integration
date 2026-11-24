@@ -13,6 +13,7 @@ import playSound from "../utils/playSound";
 import VariationModal from "./modals/VariationModal";
 import BatchModal from "./modals/BatchModal";
 import PackingModal from "./modals/PackingModal";
+import InvoicePreview from "./InvoicePreview";
 
 const Field = ({ label, required, children, alignStart }) => (
     <div
@@ -81,6 +82,9 @@ export default function Pos({
     const pendingUnitRef = useRef(null); // chosen packing unit, carried through variation/batch modals
     const cartsRef = useRef([]);
     cartsRef.current = carts;
+
+    const [showPreview, setShowPreview] = useState(false);
+    const [customer, setCustomer] = useState(null);
 
     const handleCreateProduct = () => setShowProductModal(true);
     const handleProductCreated = (newProductId) => {
@@ -315,7 +319,8 @@ export default function Pos({
     const handlePackingSelect = (_itemId, unitId) => {
         const product = packingProduct;
         if (!product) return;
-        pendingUnitRef.current = unitId;
+        const resolvedUnitId = unitId !== undefined ? unitId : _itemId;
+        pendingUnitRef.current = resolvedUnitId;
         setPackingProduct(null);
         addProductToCart(product);           // continues variation -> batch -> cart flow
     };
@@ -334,9 +339,9 @@ export default function Pos({
         const activeUnitId = existingCartItem
             ? existingCartItem.qty_unit_id
             : (packingProduct.unit_id ??
-               packingProduct.base_unit_id ??
-               packingProduct.packing_levels?.find((l) => Number(l.base_qty) === 1)?.unit_id ??
-               packingProduct.packing_levels?.[0]?.unit_id);
+                packingProduct.base_unit_id ??
+                packingProduct.packing_levels?.find((l) => Number(l.base_qty) === 1)?.unit_id ??
+                packingProduct.packing_levels?.[0]?.unit_id);
 
         return {
             id: packingProduct.id,
@@ -491,24 +496,15 @@ export default function Pos({
             });
     }
 
-    const handleCheckout = async () => {
-        const result = await ConfirmBox({
-            title: "Are you sure you want to checkout this order?",
-            subtitle: fbrEnabled
-                ? "Choose how you want to process this order."
-                : "Choose an action for this order.",
-            confirmText: fbrEnabled ? "Send to FBR" : "Create",
-            denyText: "Cancel",
-            extraButton: { text: "Save only" },
-            fbrEnabled,
-        });
+    const handleCheckout = () => {
+        if (!customerIdRef.current) return toast.error("Please select customer");
+        if (carts.filter((c) => !c._optimistic).length === 0) return toast.error("Cart is empty");
+        setShowPreview(true);
+    };
 
-        if (result === "confirm") {
-            orderCreate("submitted");
-        } else if (result === "extra") {
-            orderCreate("draft");
-        }
-        // "deny" or null → do nothing
+    const confirmFromPreview = (stage) => {
+        setShowPreview(false);
+        orderCreate(stage);
     };
 
     const handleSaveDraft = async () => {
@@ -753,8 +749,8 @@ export default function Pos({
                                 <div className="col-12">
                                     <CustomerSelect
                                         setCustomerId={setCustomerId}
+                                        setCustomer={setCustomer}
                                         setIsRegistered={setIsRegistered}
-                                        // setCustomerTaxType={setCustomerTaxType}
                                         emptyCart={emptyCartOnCustomerChange}
                                     />
                                 </div>
@@ -1054,12 +1050,23 @@ export default function Pos({
                     pendingUnitRef.current = null;
                 }}
                 onSelect={(batch) =>
-                    submitToCart(
-                        targetProduct.id,
-                        batch.id,
-                        targetProduct.variationId
-                    )
+                    submitToCart(targetProduct.id, batch.id, targetProduct.variationId)
                 }
+            />
+
+            <InvoicePreview
+                show={showPreview}
+                onClose={() => setShowPreview(false)}
+                onConfirm={() => confirmFromPreview("submitted")}
+                onSaveOnly={() => confirmFromPreview("draft")}
+                items={carts}
+                customer={customer}
+                orderType="invoice"
+                orderDate={orderDate}
+                paid={paid}
+                orderDiscount={orderDiscount}
+                fbrEnabled={fbrEnabled}
+                isSubmitting={isSubmitting}
             />
 
             <ProductCreateDigitalModal

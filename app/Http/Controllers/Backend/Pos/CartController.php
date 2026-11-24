@@ -14,6 +14,7 @@ use App\Models\PurchaseItem;
 use App\Models\quantity_validation;
 use App\Services\CartService;
 use App\Services\FbrTokenService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 class CartController extends Controller
@@ -45,7 +46,7 @@ class CartController extends Controller
             ->with([
                 'product.unit',
                 'product.defaultPacking.levels.unit',
-                'product.unitPrices',
+                'product.packingLevels.unit',
                 'packing.levels.unit',
                 'qtyUnit',
                 'purchaseItem.purchase',
@@ -61,18 +62,27 @@ class CartController extends Controller
                 if ($item->packing_id || $item->product?->default_packing_id) {
                     $packingId = $item->packing_id ?: $item->product?->default_packing_id;
                     $qtyUnitId = $item->qty_unit_id ?: $item->product?->unit_id;
-                    if ($packing && $packing->levels) {
+                    $prodLvl = $item->product?->packingLevels?->firstWhere('unit_id', $qtyUnitId);
+                    if ($prodLvl) {
+                        $factor = (float) $prodLvl->base_qty;
+                        if (!$qtyUnit) {
+                            $qtyUnit = $prodLvl->unit;
+                        }
+                    } elseif ($packing && $packing->levels) {
                         $lvl = $packing->levels->firstWhere('unit_id', $qtyUnitId);
-                        $factor = $lvl ? (float) $lvl->base_qty : 1.0;
+                        $factor = $lvl ? (float) ($lvl->base_qty ?? 1.0) : 1.0;
                         if (!$qtyUnit && $lvl) {
                             $qtyUnit = $lvl->unit;
                         }
                     }
-                    $unitPrice = (float) ($item->entered_unit_price ?? (($item->price_override ?? $item->variation?->price ?? $item->product->discounted_price) * $factor));
+                    $baseProductPrice = ($item->price_override ?? $item->variation?->price ?? ($item->product->discounted_price > 0
+                        ? $item->product->discounted_price : $item->product->price));
+                    $unitPrice = (float) ($item->entered_unit_price ?? ($baseProductPrice * $factor));
                     $enteredQty = (float) ($item->entered_qty ?? ($factor > 0 ? $item->quantity / $factor : $item->quantity));
                     $baseTotal = round($unitPrice * $enteredQty, 2);
                 } else {
-                    $unitPrice = (float) ($item->price_override ?? $item->variation?->price ?? $item->product->discounted_price);
+                    $unitPrice = (float) ($item->price_override ?? $item->variation?->price ?? ($item->product->discounted_price > 0
+                        ? $item->product->discounted_price : $item->product->price));
                     $enteredQty = (float) $item->quantity;
                     $baseTotal = round($unitPrice * $enteredQty, 2);
                 }
@@ -101,16 +111,28 @@ class CartController extends Controller
                 $totalWithTax = $baseTotal + $furtherTax;
 
                 $packingLevels = [];
-                if ($packing && $packing->levels) {
-                    foreach ($packing->levels as $lvl) {
-                        $uPrice = $item->product?->unitPrices?->firstWhere('unit_id', $lvl->unit_id)?->sale_price;
-                        $suggested = $uPrice ?? round((float) $item->product?->discounted_price * (float) $lvl->base_qty, 2);
+                $prodLevels = $item->product?->packingLevels;
+                $productBasePrice = (float) ($item->price_override ?? $item->variation?->price ?? ($item->product->discounted_price > 0
+                    ? $item->product->discounted_price : $item->product->price));
+                if ($prodLevels && $prodLevels->isNotEmpty()) {
+                    foreach ($prodLevels as $lvl) {
+                        $suggested = round($productBasePrice * (float) $lvl->base_qty, 2);
                         $packingLevels[] = [
                             'unit_id' => $lvl->unit_id,
                             'title' => $lvl->unit?->title ?? 'Unit',
                             'base_qty' => (float) $lvl->base_qty,
                             'contains_qty' => $lvl->contains_qty ? (float) $lvl->contains_qty : null,
                             'price' => (float) $suggested,
+                        ];
+                    }
+                } elseif ($packing && $packing->levels) {
+                    foreach ($packing->levels as $lvl) {
+                        $packingLevels[] = [
+                            'unit_id' => $lvl->unit_id,
+                            'title' => $lvl->unit?->title ?? 'Unit',
+                            'base_qty' => 1.0,
+                            'contains_qty' => null,
+                            'price' => (float) $productBasePrice,
                         ];
                     }
                 }
@@ -154,7 +176,7 @@ class CartController extends Controller
         $products = Product::query()->where('business_id', $businessId)->with([
             'unit',
             'defaultPacking.levels.unit',
-            'unitPrices',
+            'packingLevels.unit',
             'variations' => function ($query) {
                 $query->where('status', 1)->withSum('purchaseItems', 'remaining_qty');
             }
@@ -448,7 +470,7 @@ class CartController extends Controller
             ->with([
                 'product.unit',
                 'product.defaultPacking.levels.unit',
-                'product.unitPrices',
+                'product.packingLevels.unit',
                 'packing.levels.unit',
                 'qtyUnit',
                 'purchaseItem.purchase',
@@ -464,18 +486,25 @@ class CartController extends Controller
                 if ($item->packing_id || $item->product?->default_packing_id) {
                     $packingId = $item->packing_id ?: $item->product?->default_packing_id;
                     $qtyUnitId = $item->qty_unit_id ?: $item->product?->unit_id;
-                    if ($packing && $packing->levels) {
+                    $prodLvl = $item->product?->packingLevels?->firstWhere('unit_id', $qtyUnitId);
+                    if ($prodLvl) {
+                        $factor = (float) $prodLvl->base_qty;
+                        if (!$qtyUnit) {
+                            $qtyUnit = $prodLvl->unit;
+                        }
+                    } elseif ($packing && $packing->levels) {
                         $lvl = $packing->levels->firstWhere('unit_id', $qtyUnitId);
-                        $factor = $lvl ? (float) $lvl->base_qty : 1.0;
+                        $factor = $lvl ? (float) ($lvl->base_qty ?? 1.0) : 1.0;
                         if (!$qtyUnit && $lvl) {
                             $qtyUnit = $lvl->unit;
                         }
                     }
-                    $unitPrice = (float) ($item->entered_unit_price ?? (($item->price_override ?? $item->variation?->price ?? $item->product->discounted_price) * $factor));
+                    $baseProductPrice = ($item->price_override ?? $item->variation?->price ?? ($item->product->discounted_price > 0 ? $item->product->discounted_price : $item->product->price));
+                    $unitPrice = (float) ($item->entered_unit_price ?? ($baseProductPrice * $factor));
                     $enteredQty = (float) ($item->entered_qty ?? ($factor > 0 ? $item->quantity / $factor : $item->quantity));
                     $baseTotal = round($unitPrice * $enteredQty, 2);
                 } else {
-                    $unitPrice = (float) ($item->price_override ?? $item->variation?->price ?? $item->product->discounted_price);
+                    $unitPrice = (float) ($item->price_override ?? $item->variation?->price ?? ($item->product->discounted_price > 0 ? $item->product->discounted_price : $item->product->price));
                     $enteredQty = (float) $item->quantity;
                     $baseTotal = round($unitPrice * $enteredQty, 2);
                 }
@@ -507,16 +536,27 @@ class CartController extends Controller
                 $totalWithTax = $baseTotal + $furtherTax;
 
                 $packingLevels = [];
-                if ($packing && $packing->levels) {
-                    foreach ($packing->levels as $lvl) {
-                        $uPrice = $item->product?->unitPrices?->firstWhere('unit_id', $lvl->unit_id)?->sale_price;
-                        $suggested = $uPrice ?? round((float) $item->product?->discounted_price * (float) $lvl->base_qty, 2);
+                $prodLevels = $item->product?->packingLevels;
+                $productBasePrice = (float) ($item->price_override ?? $item->variation?->price ?? ($item->product->discounted_price > 0 ? $item->product->discounted_price : $item->product->price));
+                if ($prodLevels && $prodLevels->isNotEmpty()) {
+                    foreach ($prodLevels as $lvl) {
+                        $suggested = round($productBasePrice * (float) $lvl->base_qty, 2);
                         $packingLevels[] = [
                             'unit_id' => $lvl->unit_id,
                             'title' => $lvl->unit?->title ?? 'Unit',
                             'base_qty' => (float) $lvl->base_qty,
                             'contains_qty' => $lvl->contains_qty ? (float) $lvl->contains_qty : null,
                             'price' => (float) $suggested,
+                        ];
+                    }
+                } elseif ($packing && $packing->levels) {
+                    foreach ($packing->levels as $lvl) {
+                        $packingLevels[] = [
+                            'unit_id' => $lvl->unit_id,
+                            'title' => $lvl->unit?->title ?? 'Unit',
+                            'base_qty' => 1.0,
+                            'contains_qty' => null,
+                            'price' => (float) $productBasePrice,
                         ];
                     }
                 }
@@ -559,15 +599,11 @@ class CartController extends Controller
     {
         $businessId = session('business_id');
 
-        $product = Product::where('id', $productId)
-            ->where('business_id', $businessId)
-            ->firstOrFail();
+        $product = Product::where('id', $productId)->where('business_id', $businessId)->firstOrFail();
 
         if ($product->has_variations) {
             abort_if(!$variationId, 422, 'A variation is required for this product.');
-            $variation = ProductVariation::where('id', $variationId)
-                ->where('product_id', $product->id)
-                ->firstOrFail();
+            $variation = ProductVariation::where('id', $variationId)->where('product_id', $product->id)->firstOrFail();
         } else {
             $variation = null;
         }
@@ -575,25 +611,33 @@ class CartController extends Controller
         $quantityVal = quantity_validation::where('business_id', $businessId)->first();
         $enforce = $quantityVal->product_quantity_validation == "disabled";
 
-        $query = PurchaseItem::where('product_id', $productId)
-            ->where('product_variation_id', $variationId) // null matches null for simple products
-            ->with('purchase:id,date,supplier_id')
-            ->orderBy('created_at', 'desc');
+        $baseQuery = PurchaseItem::where('product_id', $productId)->where('product_variation_id', $variationId)
+            ->with('purchase:id,date,supplier_id')->orderBy('created_at', 'desc');
 
         if ($enforce) {
-            $query->where('remaining_qty', '>', 0);
+            // Stock validation enabled: only batches with remaining qty > 0
+            $batchesCollection = (clone $baseQuery)->where('remaining_qty', '>', 0)->get();
+        } else {
+            // Stock validation disabled
+            $withStock = (clone $baseQuery)->where('remaining_qty', '>', 0)->get();
+
+            if ($withStock->isNotEmpty()) {
+                // If any batch has remaining qty > 0, only show those
+                $batchesCollection = $withStock;
+            } else {
+                // No batch has remaining qty > 0 — show only the latest one
+                $batchesCollection = (clone $baseQuery)->limit(1)->get();
+            }
         }
 
-        $batches = $query->get()->map(fn($batch) => [
+        $batches = $batchesCollection->map(fn($batch) => [
             'id' => $batch->id,
             'purchase_id' => $batch->purchase_id,
-            'purchase_price' => $batch->purchase_price,
-            'price' => $batch->price,
-            'remaining_qty' => $batch->remaining_qty,
-            'quantity' => $enforce ? $batch->quantity : max($batch->quantity, 1),
-            'purchase_date' => $batch->purchase
-                ? \Carbon\Carbon::parse($batch->purchase->date)->format('Y-m-d')
-                : $batch->created_at->format('Y-m-d'),
+            'purchase_price' => format_decimal($batch->purchase_price),
+            'price' => format_decimal($batch->price),
+            'remaining_qty' => format_decimal($batch->remaining_qty),
+            'quantity' => $enforce ? format_decimal($batch->quantity) : max(format_decimal($batch->quantity), 1),
+            'purchase_date' => $batch->purchase ? Carbon::parse($batch->purchase->date)->format('Y-m-d') : $batch->created_at->format('Y-m-d'),
             'created_at' => $batch->created_at,
         ]);
 
@@ -604,7 +648,7 @@ class CartController extends Controller
             'variation_label' => $variation?->label,
             'total_stock' => $variation ? $variation->quantity : $product->quantity,
             'batches' => $batches,
-            'is_batch_enabled' => \App\Models\Business::find($businessId)->enable_batch ?? true,
+            'is_batch_enabled' => Business::find($businessId)->enable_batch ?? true,
         ]);
     }
 
