@@ -31,7 +31,9 @@ class PosDigitalCartTest extends DuskTestCase
                 ->click('input[role="combobox"]')
                 ->pause(3000)
                 ->waitFor('[role="option"]', 30)
-                ->clickAtXPath('(//*[@role="option" and normalize-space(.)="Dusk POS Test Customer"])[1]');
+                ->clickAtXPath('(//*[@role="option" and normalize-space(.)="Dusk POS Test Customer"])[1]')
+                ->waitForText('Dusk POS Test Customer', 10)
+                ->pause(1000);
 
             $browser->type('input[placeholder="Enter Product Name"]', $productName);
             $browser->waitUsing(20, 250, function () use ($browser, $productName) {
