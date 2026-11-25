@@ -34,6 +34,7 @@ class DuskPosTestSeeder extends Seeder
                 'industry' => 'Testing',
                 'country' => 'Pakistan',
                 'city' => 'Karachi',
+                'enable_batch' => false,
             ]
         );
 

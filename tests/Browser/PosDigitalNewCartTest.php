@@ -16,9 +16,7 @@ class PosDigitalNewCartTest extends DuskTestCase
         $user = User::where('email', $email)->firstOrFail();
         $business = $user->businesses()->whereIn('business_type', ['digital', 'both'])->firstOrFail();
         $product = Product::where('business_id', $business->id)
-            ->where('has_variations', false)
-            ->whereNull('default_packing_id')
-            ->latest('id')
+            ->where('sku', 'DUSK-CART-TEST-001')
             ->firstOrFail();
         $productName = $product->name;
 
