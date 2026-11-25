@@ -4,6 +4,7 @@ namespace Tests\Browser;
 
 use App\Models\Product;
 use App\Models\User;
+use Facebook\WebDriver\WebDriverKeys;
 use Laravel\Dusk\Browser;
 use Tests\DuskTestCase;
 
@@ -29,8 +30,13 @@ class PosDigitalCartTest extends DuskTestCase
                 ->click('input[role="combobox"]')
                 ->pause(3000)
                 ->waitFor('[role="option"]', 30)
-                ->clickAtXPath('(//*[@role="option" and normalize-space(.)="Dusk POS Test Customer"])[1]')
-                ->waitForText('Dusk POS Test Customer', 10)
+                ->type('input[role="combobox"]', 'Dusk POS Test Customer')
+                ->keys('input[role="combobox"]', WebDriverKeys::ARROW_DOWN, WebDriverKeys::ENTER)
+                ->waitUsing(10, 250, function (Browser $browser) {
+                    return (bool) $browser->script(
+                        "return document.querySelector('[class*=\"singleValue\"]')?.textContent.trim() === 'Dusk POS Test Customer'"
+                    )[0];
+                })
                 ->pause(1000);
 
             $browser->type('input[placeholder="Enter Product Name"]', $productName);
