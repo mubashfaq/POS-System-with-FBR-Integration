@@ -26,11 +26,8 @@ class PosDigitalNewCartTest extends DuskTestCase
                 ->visit($baseUrl . '/business-selection')
                 ->clickAtXPath('//form[input[@name="business_id" and @value="' . $business->id . '"]]/button')
                 ->visit($baseUrl . '/admin/digitalCartNew')
-                ->waitFor('.table-responsive table tbody', 30);
-
-            $browser->script("window.__duskRequests = []; window.__duskClicks = []; document.addEventListener('click', e => { const button = e.target.closest('button.dropdown-item'); if (button) window.__duskClicks.push(button.innerText); }, true); const originalOpen = XMLHttpRequest.prototype.open; const originalSend = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.open = function(method, url) { this.__duskUrl = url; return originalOpen.apply(this, arguments); }; XMLHttpRequest.prototype.send = function() { this.addEventListener('loadend', () => { if (this.status >= 400) window.__duskRequests.push({url: this.__duskUrl, status: this.status, body: this.responseText.slice(0, 500)}); }); return originalSend.apply(this, arguments); }");
-
-            $browser->click('input[role="combobox"]')
+                ->waitFor('.table-responsive table tbody', 30)
+                ->click('input[role="combobox"]')
                 ->pause(3000)
                 ->waitForText('Dusk POS Test Customer', 30)
                 ->type('input[role="combobox"]', 'Dusk POS Test Customer')
@@ -84,7 +81,7 @@ class PosDigitalNewCartTest extends DuskTestCase
             $diagnostics = $browser->script(
                 "return (() => { const name = {$name}; "
                 . "const rows = Array.from(document.querySelectorAll('.table-responsive table tbody tr')); "
-                . "return {url: location.href, matchingRows: rows.filter(row => row.innerText.includes(name)).map(row => row.innerText), requests: window.__duskRequests, clicks: window.__duskClicks, "
+                . "return {url: location.href, matchingRows: rows.filter(row => row.innerText.includes(name)).map(row => row.innerText), "
                 . "allRows: rows.map(row => row.innerText), pageText: document.body.innerText.slice(-2500)}; })()"
             )[0];
 
