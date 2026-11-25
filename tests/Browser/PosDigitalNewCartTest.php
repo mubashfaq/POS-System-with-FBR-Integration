@@ -36,16 +36,12 @@ class PosDigitalNewCartTest extends DuskTestCase
 
             $browser->press('+ Add More');
             $this->addProductThroughCartPicker($browser, $productName);
-            $browser->waitUsing(10, 250, function () use ($browser, $productName) {
-                return $this->visibleCartRows($browser, $productName) === 1;
-            });
+            $this->waitForCartRows($browser, $productName, 1);
 
             $browser->press('+ Add More');
             $this->addProductThroughCartPicker($browser, $productName);
 
-            $browser->waitUsing(10, 250, function () use ($browser, $productName) {
-                return $this->visibleCartRows($browser, $productName) === 2;
-            });
+            $this->waitForCartRows($browser, $productName, 2);
 
             $browser->assertScript($this->cartRowCountScript($productName), 2);
         });
@@ -66,6 +62,26 @@ class PosDigitalNewCartTest extends DuskTestCase
     private function visibleCartRows(Browser $browser, string $productName): int
     {
         return (int) $browser->script('return ' . $this->cartRowCountScript($productName))[0];
+    }
+
+    private function waitForCartRows(Browser $browser, string $productName, int $expected): void
+    {
+        try {
+            $browser->waitUsing(10, 250, function () use ($browser, $productName, $expected) {
+                return $this->visibleCartRows($browser, $productName) === $expected;
+            });
+        } catch (\Facebook\WebDriver\Exception\TimeoutException $exception) {
+            $name = json_encode($productName, JSON_THROW_ON_ERROR);
+            $diagnostics = $browser->script(
+                "return (() => { const name = {$name}; "
+                . "const rows = Array.from(document.querySelectorAll('.table-responsive table tbody tr')); "
+                . "return {url: location.href, matchingRows: rows.filter(row => row.innerText.includes(name)).map(row => row.innerText), "
+                . "allRows: rows.map(row => row.innerText), pageText: document.body.innerText.slice(-2500)}; })()"
+            )[0];
+
+            fwrite(STDERR, "Dusk cart diagnostics: " . json_encode($diagnostics) . PHP_EOL);
+            throw $exception;
+        }
     }
 
     private function cartRowCountScript(string $productName): string
