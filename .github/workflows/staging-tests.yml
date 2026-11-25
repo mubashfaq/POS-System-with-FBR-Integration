@@ -75,7 +75,7 @@ jobs:
           DUSK_POS_URL=http://127.0.0.1:8000
           DUSK_POS_EMAIL=dusk-pos@example.test
           EOF
-          php artisan key:generate --force
+          echo "APP_KEY=$(php artisan key:generate --show)" >> "$GITHUB_ENV"
 
       - name: Prepare Laravel
         run: |
