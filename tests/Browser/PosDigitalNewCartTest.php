@@ -28,7 +28,7 @@ class PosDigitalNewCartTest extends DuskTestCase
                 ->visit($baseUrl . '/admin/digitalCartNew')
                 ->waitFor('.table-responsive table tbody', 30);
 
-            $browser->script("window.__duskRequests = []; window.__duskClicks = []; document.addEventListener('click', e => { const button = e.target.closest('button.dropdown-item'); if (button) window.__duskClicks.push(button.innerText); }, true); const originalOpen = XMLHttpRequest.prototype.open; const originalSend = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.open = function(method, url) { this.__duskUrl = url; return originalOpen.apply(this, arguments); }; XMLHttpRequest.prototype.send = function() { this.addEventListener('loadend', () => window.__duskRequests.push({url: this.__duskUrl, status: this.status, body: this.responseText.slice(0, 500)})); return originalSend.apply(this, arguments); }");
+            $browser->script("window.__duskRequests = []; window.__duskClicks = []; document.addEventListener('click', e => { const button = e.target.closest('button.dropdown-item'); if (button) window.__duskClicks.push(button.innerText); }, true); const originalOpen = XMLHttpRequest.prototype.open; const originalSend = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.open = function(method, url) { this.__duskUrl = url; return originalOpen.apply(this, arguments); }; XMLHttpRequest.prototype.send = function() { this.addEventListener('loadend', () => { if (this.status >= 400) window.__duskRequests.push({url: this.__duskUrl, status: this.status, body: this.responseText.slice(0, 500)}); }); return originalSend.apply(this, arguments); }");
 
             $browser->click('input[role="combobox"]')
                 ->pause(3000)
