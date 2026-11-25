@@ -13,6 +13,7 @@ return new class extends Migration
     {
         Schema::create('quantity_validations', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('business_id')->unique()->constrained('businesses')->cascadeOnDelete();
             $table->enum('product_quantity_validation', ['enabled', 'disabled'])->default('disabled');
             $table->timestamps();
         });
@@ -23,6 +24,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('quantity_validation');
+        Schema::dropIfExists('quantity_validations');
     }
 };
