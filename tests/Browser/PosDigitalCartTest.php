@@ -20,8 +20,8 @@ class PosDigitalCartTest extends DuskTestCase
             ->firstOrFail();
         $productName = $product->name;
 
-        $this->browse(function (Browser $browser) use ($baseUrl, $email, $business, $productName) {
-            $browser->loginAs($email)
+        $this->browse(function (Browser $browser) use ($baseUrl, $user, $business, $productName) {
+            $browser->loginAs($user)
                 ->visit($baseUrl . '/business-selection')
                 ->clickAtXPath('//form[input[@name="business_id" and @value="' . $business->id . '"]]/button')
                 ->visit($baseUrl . '/admin/digitalCart')
