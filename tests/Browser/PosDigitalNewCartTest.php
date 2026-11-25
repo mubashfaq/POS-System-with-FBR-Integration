@@ -32,7 +32,7 @@ class PosDigitalNewCartTest extends DuskTestCase
                 ->waitForText('Dusk POS Test Customer', 30)
                 ->type('input[role="combobox"]', 'Dusk POS Test Customer')
                 ->keys('input[role="combobox"]', WebDriverKeys::ARROW_DOWN, WebDriverKeys::ENTER)
-                ->waitUsing(10, 250, function (Browser $browser) {
+                ->waitUsing(10, 250, function () use ($browser) {
                     return (bool) $browser->script(
                         "return document.querySelector('[class*=\"singleValue\"]')?.textContent.trim() === 'Dusk POS Test Customer'"
                     )[0];
