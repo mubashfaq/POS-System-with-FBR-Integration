@@ -23,7 +23,7 @@ return new class extends Migration {
             $table->decimal('total_cbf_cbm', 15, 2)->nullable()->change();
             $table->decimal('total_expense_1', 15, 2)->nullable()->change();
             $table->decimal('inv_amount_pkr', 15, 2)->nullable()->change();
-            $table->foreignId('godown_id')->nullable()->after('inv_amount_pkr')->constrained('godowns')->nullOnDelete();
+            $table->foreignId('godown_id')->nullable()->after('inv_amount_pkr');
             $table->foreignId('supplier_id')->nullable()->after('godown_id')->constrained('suppliers')->nullOnDelete();
             $table->text('address')->nullable()->change();
             $table->decimal('freight_expense', 15, 2)->nullable()->change();
