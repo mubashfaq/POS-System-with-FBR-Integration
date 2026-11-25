@@ -67,7 +67,8 @@ class PosDigitalCartTest extends DuskTestCase
         return "(() => {"
             . "const rows = Array.from(document.querySelectorAll('.user-cart tbody tr'))"
             . ".filter(row => row.querySelector('td strong')?.textContent.trim() === {$productNameLiteral});"
-            . "const quantity = rows.length ? Number(rows[0].querySelector('.qty')?.textContent.trim()) : 0;"
+            . "const quantityField = rows.length ? rows[0].querySelector('.qty') : null;"
+            . "const quantity = quantityField ? Number(quantityField.value ?? quantityField.textContent.trim()) : 0;"
             . "return [rows.length, quantity];"
             . "})()";
     }

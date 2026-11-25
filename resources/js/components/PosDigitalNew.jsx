@@ -475,7 +475,7 @@ cartsRef.current = carts;
         ]);
 
         axios
-            .post("/admin/cart", {
+            .post("/admin/cartNewDigital", {
                 id: productId,
                 product_variation_id: variationId,
                 purchase_item_id: purchaseItemId,
