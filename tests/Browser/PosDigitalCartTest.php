@@ -28,7 +28,7 @@ class PosDigitalCartTest extends DuskTestCase
                 ->visit($baseUrl . '/admin/digitalCart')
                 ->waitFor('input[placeholder="Enter Product Name"]');
 
-            $browser->script("window.__duskRequests = []; window.__duskClicks = []; document.addEventListener('click', e => { const card = e.target.closest('.products-card-container > div'); if (card) window.__duskClicks.push(card.innerText); }, true); const originalOpen = XMLHttpRequest.prototype.open; const originalSend = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.open = function(method, url) { this.__duskUrl = url; return originalOpen.apply(this, arguments); }; XMLHttpRequest.prototype.send = function() { this.addEventListener('loadend', () => window.__duskRequests.push({url: this.__duskUrl, status: this.status})); return originalSend.apply(this, arguments); }");
+            $browser->script("window.__duskRequests = []; window.__duskClicks = []; document.addEventListener('click', e => { const card = e.target.closest('.products-card-container > div'); if (card) window.__duskClicks.push(card.innerText); }, true); const originalOpen = XMLHttpRequest.prototype.open; const originalSend = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.open = function(method, url) { this.__duskUrl = url; return originalOpen.apply(this, arguments); }; XMLHttpRequest.prototype.send = function() { this.addEventListener('loadend', () => window.__duskRequests.push({url: this.__duskUrl, status: this.status, body: this.responseText.slice(0, 500)})); return originalSend.apply(this, arguments); }");
 
             $browser->click('input[role="combobox"]')
                 ->pause(3000)
