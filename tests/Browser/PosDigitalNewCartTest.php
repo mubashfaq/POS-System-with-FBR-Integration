@@ -30,8 +30,8 @@ class PosDigitalNewCartTest extends DuskTestCase
                 ->waitForText('Products Details')
                 ->click('input[role="combobox"]')
                 ->pause(3000)
-                ->waitFor('[role="option"]', 30)
-                ->clickAtXPath('(//*[@role="option"])[1]')
+                ->waitForText('Dusk POS Test Customer', 30)
+                ->clickAtXPath('(//*[@role="option" and normalize-space(.)="Dusk POS Test Customer"])[1]')
                 ->waitForText('No products added. Click "+ Add More" to add a row.');
 
             $browser->press('+ Add More');

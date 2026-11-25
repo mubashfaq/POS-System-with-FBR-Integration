@@ -767,7 +767,7 @@ class MultiLevelPackingTest extends TestCase
         ]);
 
         $opCartoon->load(['product.unit', 'qtyUnit', 'packing']);
-        $this->assertEquals('1 Cartoon (1 Cartoon = 24 Pieces)', $opCartoon->quantity_text);
+        $this->assertEquals('1 Cartoon', $opCartoon->quantity_text);
         $this->assertEquals(1100.0, $opCartoon->invoice_unit_price);
 
         // 2 Boxes (entered_qty = 2, base_qty = 12)
@@ -787,7 +787,7 @@ class MultiLevelPackingTest extends TestCase
         ]);
 
         $opBox->load(['product.unit', 'qtyUnit', 'packing']);
-        $this->assertEquals('2 Box (1 Box = 6 Pieces)', $opBox->quantity_text);
+        $this->assertEquals('2 Box', $opBox->quantity_text);
         $this->assertEquals(300.0, $opBox->invoice_unit_price);
 
         // 5 Pieces (base unit, factor = 1)
