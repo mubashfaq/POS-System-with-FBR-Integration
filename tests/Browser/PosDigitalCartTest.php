@@ -98,14 +98,34 @@ class PosDigitalCartTest extends DuskTestCase
 
     private function clickProductCardWhenAvailable(Browser $browser, string $productName): bool
     {
-        $prefix = json_encode(mb_substr($productName, 0, 18), JSON_THROW_ON_ERROR);
+        $prefix = $this->xpathLiteral(mb_substr($productName, 0, 18));
+        $xpath = '//div[contains(@class,"products-card-container")]//p[contains(@class,"product-name") and starts-with(normalize-space(.), ' . $prefix . ')]';
 
-        return (bool) $browser->script(
-            "return (() => { const prefix = {$prefix}; "
-            . "const card = Array.from(document.querySelectorAll('.products-card-container p.product-name'))"
-            . ".find(element => element.textContent.trim().startsWith(prefix)); "
-            . "if (!card) return false; card.click(); return true; })()"
+        $xpathLiteral = json_encode($xpath, JSON_THROW_ON_ERROR);
+        $found = (bool) $browser->script(
+            "return document.evaluate({$xpathLiteral}, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue !== null"
         )[0];
+
+        if (!$found) {
+            return false;
+        }
+
+        $browser->clickAtXPath($xpath);
+
+        return true;
+    }
+
+    private function xpathLiteral(string $value): string
+    {
+        if (!str_contains($value, "'")) {
+            return "'{$value}'";
+        }
+
+        if (!str_contains($value, '"')) {
+            return '"' . $value . '"';
+        }
+
+        return "concat('" . str_replace("'", "', \"'\", '", $value) . "')";
     }
 
     private function requiredSetting(string $name): string

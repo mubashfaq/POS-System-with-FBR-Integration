@@ -26,7 +26,7 @@ class PosDigitalNewCartTest extends DuskTestCase
                 ->visit($baseUrl . '/business-selection')
                 ->clickAtXPath('//form[input[@name="business_id" and @value="' . $business->id . '"]]/button')
                 ->visit($baseUrl . '/admin/digitalCartNew')
-                ->waitForText('Products Details')
+                ->waitFor('.table-responsive table tbody', 30)
                 ->click('input[role="combobox"]')
                 ->pause(3000)
                 ->waitForText('Dusk POS Test Customer', 30)
