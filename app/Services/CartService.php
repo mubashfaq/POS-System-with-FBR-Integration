@@ -195,17 +195,12 @@ class CartService
         $quantityVal = quantity_validation::where('business_id', $businessId)->firstOrFail();
         $isValidationDisabled = $quantityVal->product_quantity_validation === 'disabled';
 
-        $product = Product::where('id', $productId)
-            ->where('business_id', $businessId)
-            ->firstOrFail();
+        $product = Product::where('id', $productId)->where('business_id', $businessId)->firstOrFail();
 
         $variation = null;
         if ($product->has_variations) {
             abort_if(!$variationId, 422, "Select a variation for {$product->name}.");
-            $variation = ProductVariation::where('id', $variationId)
-                ->where('product_id', $product->id)
-                ->where('status', 1)
-                ->firstOrFail();
+            $variation = ProductVariation::where('id', $variationId)->where('product_id', $product->id)->where('status', 1)->firstOrFail();
         }
 
         $availableStock = (float) ($variation ? $variation->quantity : ($product->quantity ?? 0));
@@ -216,9 +211,7 @@ class CartService
 
         $purchaseItem = null;
         if ($purchaseItemId) {
-            $query = PurchaseItem::where('id', $purchaseItemId)
-                ->where('product_id', $productId)
-                ->where('product_variation_id', $variationId);
+            $query = PurchaseItem::where('id', $purchaseItemId)->where('product_id', $productId)->where('product_variation_id', $variationId);
 
             if ($isValidationDisabled && !$skipStockCheck) {
                 $query->where('remaining_qty', '>', 0);
