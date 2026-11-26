@@ -1473,9 +1473,11 @@ class OrderController extends Controller
             $furtherTax = $op->further_tax;
             $valueExTax = $lineTotal;
 
+            $customFieldsSuffix = $this->formatCustomFieldsForName($op->custom_fields);
+
             $fbrItems[] = [
                 "hsCode" => $product->hsCode,
-                "productDescription" => $product->name,
+                "productDescription" => $product->name . ($op->variation ? ' - ' . $op->variation->label : '') . $customFieldsSuffix,
                 "rate" => $rateText,
                 "uoM" => $product->uom,
                 "quantity" => number_format((float) $qty, 2, '.', ''),
@@ -2326,11 +2328,20 @@ class OrderController extends Controller
             return '';
         }
 
+        // Internal keys that shouldn't appear in the display name
+        $skipKeys = ['batch_allocations'];
+
         $parts = [];
         foreach ($customFields as $key => $value) {
-            if ($value === null || $value === '') {
+            if (in_array($key, $skipKeys, true)) {
                 continue;
             }
+
+            // Safety net: skip arrays/objects so this never breaks again
+            if (!is_scalar($value) || $value === '') {
+                continue;
+            }
+
             $parts[] = ucfirst($key) . ': ' . $value;
         }
 
