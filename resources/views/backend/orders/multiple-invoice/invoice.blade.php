@@ -95,9 +95,14 @@
     @foreach ($invoices as $data)
         @php
             $order = $data['order'];
+            $items = $data['items'];
             $customFields = $data['customFields'];
             $qrCode = $data['qrCode'];
             $fbrImage = $data['fbrImage'];
+            $packingLevels = $data['packingLevels'];
+            $showPackingLevels = $data['showPackingLevels'];
+            $packingHeaders = $data['packingHeaders'];
+            $packingCols = $data['packingCols'];
         @endphp
         <div class="invoice-page">
 
@@ -184,6 +189,11 @@
                             <th>UOM</th>
                         @endif
                         <th>Quantity</th>
+                        @if ($showPackingLevels)
+                            @for ($i = 0; $i < $packingCols; $i++)
+                                <th>{{ $packingHeaders[$i] }}</th>
+                            @endfor
+                        @endif
                         @if (($invoiceSettings?->unit_price ?? 0) == 1)
                             <th>Unit Price {{ currency()->symbol ?? '' }}</th>
                         @endif
@@ -216,9 +226,24 @@
                                 <td>{{ $item->hsCode }}</td>
                                 <td>{{ $item->uom }}</td>
                             @endif
-                            <td>{{ $item->quantity }} {{ optional($item->product->unit)->short_name }}</td>
+                            @php $qp = $item->quantity_parts; @endphp
+                            <td class="text-center">
+                                {{ $qp['qty'] }}<br><small>{{ $qp['unit'] }}</small>
+                            </td>
+                            @if ($showPackingLevels)
+                                @php $levels = $packingLevels[$item->id] ?? null; @endphp
+                                @for ($i = 0; $i < $packingCols; $i++)
+                                    <td class="text-center">
+                                        @if ($levels && $levels[$i])
+                                            {{ $levels[$i]['qty'] }}<br><small>{{ $levels[$i]['unit'] }}</small>
+                                        @else
+                                            -
+                                        @endif
+                                    </td>
+                                @endfor
+                            @endif
                             @if (($invoiceSettings?->unit_price ?? 0) == 1)
-                                <td>{{ $item->price }}</td>
+                                <td>{{ number_format($item->invoice_unit_price, 2) }}</td>
                             @endif
                             @php
                                 $inclTax = $item->total;
@@ -301,9 +326,7 @@
             <!-- Thanks note -->
             @if (!empty($invoiceSettings->thanks_for_shopping) && $invoiceSettings->thanks_for_shopping == 1)
                 <p class="note">
-                    @if (readConfig('is_show_note_invoice'))
-                        {{ readConfig('note_to_customer_invoice') }}
-                    @endif
+                    {{ readConfig('note_to_customer_invoice') }}
                 </p>
             @endif
 

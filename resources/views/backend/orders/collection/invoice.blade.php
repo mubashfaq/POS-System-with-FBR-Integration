@@ -50,9 +50,6 @@
           Sale ID #{{$order->id}}<br>
           Sale Date: {{date('d/m/Y', strtotime($order->created_at))}}<br>
           Collection Date: {{date('d/m/Y', strtotime($transaction->created_at))}}<br>
-          <!-- <br>
-          <b>Payment Due:</b> 2/22/2014<br>
-          <b>Account:</b> 968-34567 -->
         </div>
         <!-- /.col -->
       </div>
@@ -96,15 +93,12 @@
       <div class="row">
         <!-- accepted payments column -->
         <div class="col-6">
-          <!-- <p class="lead">Payment:Cash Paid</p> -->
-          <!-- <small class="lead text-small text-bold">Payment:Cash Paid</small> -->
           <p class="text-muted well well-sm shadow-none" style="margin-top: 10px;">
-            @if(readConfig('is_show_note_invoice')){{ readConfig('note_to_customer_invoice') }}@endif
+            {{ readConfig('note_to_customer_invoice') }}
           </p>
         </div>
         <!-- /.col -->
         <div class="col-6">
-          <!-- <p class="lead">Amount Due 2/22/2014</p> -->
 
           <div class="table-responsive">
             <table class="table">

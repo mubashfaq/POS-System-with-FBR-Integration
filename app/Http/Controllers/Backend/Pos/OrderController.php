@@ -1812,58 +1812,97 @@ class OrderController extends Controller
         }
     }
 
-    public function show(string $id)
+    private function buildPackingData($items, bool $enabled): array
     {
-        //
+        $levelsByItem = [];
+        $headers = ['', '', ''];
+        $cols = 0;
+
+        if ($enabled) {
+            foreach ($items as $item) {
+                $levels = $item->packing_levels;
+                $levelsByItem[$item->id] = $levels;
+
+                if ($levels === null) {
+                    continue;
+                }
+
+                // Highest level that has a value in any item
+                foreach ($levels as $i => $cell) {
+                    if ($cell !== null) {
+                        $cols = max($cols, $i + 1);
+                    }
+                }
+
+                // Header name for each level, taken from the first item that has it
+                $titles = $item->product->packingLevels->where('packing_id', $item->packing_id)->sortBy('level')->take(3)->values();
+
+                foreach ($titles as $i => $l) {
+                    if ($headers[$i] === '') {
+                        $headers[$i] = $l->unit?->title ?? '';
+                    }
+                }
+            }
+        }
+
+        return [
+            'packingLevels' => $levelsByItem,
+            'showPackingLevels' => $cols > 0,
+            'packingCols' => $cols,
+            'packingHeaders' => array_slice($headers, 0, $cols),
+        ];
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
-    {
-        //
-    }
     public function invoice($id)
     {
         $businessId = session('business_id');
 
-        $order = Order::with(['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit', 'products.packing', 'business.invoiceSetting',])->findOrFail($id);
+        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
+        $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
+
+        $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
+        if ($packingInfoEnabled) {
+            $relations[] = 'products.product.packingLevels.unit';
+        }
+
+        $order = Order::with($relations)->where('business_id', $businessId)->findOrFail($id);
         $business = Business::findOrFail($businessId);
         $fbrIntegration = FbrTokenService::isIntegrationEnabled();
-        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
 
-        $allFields = BusinessCustomField::where('business_id', $order->business_id)->where('is_active', 1)
-            ->orderBy('sort_order')->get();
+        $order->products->each->setRelation('order', $order);
+        $items = $order->products->where('is_accessory', 0)->values();
+
+        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)->orderBy('sort_order')->get();
 
         // Keep only fields that have a non-empty value in at least one order item
-        $customFields = $allFields->filter(function ($field) use ($order) {
-            return $order->products->contains(function ($item) use ($field) {
+        $customFields = $allFields->filter(function ($field) use ($items) {
+            return $items->contains(function ($item) use ($field) {
                 $val = $item->custom_fields[$field->field_name] ?? null;
                 return $val !== null && $val !== '';
             });
         })->values();
 
-        // 🔑 Resolve template safely
+        [
+            'packingLevels' => $packingLevels,
+            'showPackingLevels' => $showPackingLevels,
+            'packingCols' => $packingCols,
+            'packingHeaders' => $packingHeaders
+        ] = $this->buildPackingData($items, $packingInfoEnabled);
+
         $templateView = $this->resolveInvoiceTemplateView($invoiceSettings->template ?? null);
 
-        return view($templateView, compact('order', 'business', 'fbrIntegration', 'invoiceSettings', 'customFields'));
+        return view($templateView, compact(
+            'order',
+            'business',
+            'fbrIntegration',
+            'invoiceSettings',
+            'customFields',
+            'items',
+            'packingLevels',
+            'showPackingLevels',
+            'packingCols',
+            'packingHeaders'
+        ));
     }
 
     /**
@@ -1912,11 +1951,16 @@ class OrderController extends Controller
         $fbrIntegration = FbrTokenService::isIntegrationEnabled();
         $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
 
-        $orders = Order::with(['customer', 'products.product', 'products.variation',])->whereIn('id', $ids)
-            ->where('business_id', $businessId)->orderBy('id', 'desc')->get();
+        $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
 
-        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)
-            ->orderBy('sort_order')->get();
+        $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
+        if ($packingInfoEnabled) {
+            $relations[] = 'products.product.packingLevels.unit';
+        }
+
+        $orders = Order::with($relations)->whereIn('id', $ids)->where('business_id', $businessId)->orderBy('id', 'desc')->get();
+
+        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)->orderBy('sort_order')->get();
 
         // ---- Helper: reliably embed any local image as base64 ----
         $fileToBase64 = function (?string $absolutePath): ?string {
@@ -1950,10 +1994,16 @@ class OrderController extends Controller
         $imcLogoBase64 = (!empty($invoiceSettings->imc_logo) && $invoiceSettings->imc_logo == 1)
             ? $fileToBase64(public_path('assets/images/imc.jpeg')) : null;
 
-        $invoices = $orders->map(function ($order) use ($allFields, $fbrIntegration, $business, $pralImage, $posImage, $digitalImage) {
 
-            $customFields = $allFields->filter(function ($field) use ($order) {
-                return $order->products->contains(function ($item) use ($field) {
+
+        $invoices = $orders->map(function ($order) use ($allFields, $fbrIntegration, $business, $pralImage, $posImage, $digitalImage, $packingInfoEnabled) {
+
+            // Prevent lazy-loading `order` (and its customer) per item inside accessors
+            $order->products->each->setRelation('order', $order);
+            $items = $order->products->where('is_accessory', 0)->values();
+
+            $customFields = $allFields->filter(function ($field) use ($items) {
+                return $items->contains(function ($item) use ($field) {
                     $val = $item->custom_fields[$field->field_name] ?? null;
                     return $val !== null && $val !== '';
                 });
@@ -1961,19 +2011,24 @@ class OrderController extends Controller
 
             $qrCode = null;
             if ($fbrIntegration == 'enabled' && $order->order_stage !== 'draft' && filled($order->fbr_invoice_no)) {
-                $qrCode = base64_encode(
-                    QrCode::format('svg')->size(60)->generate($order->fbr_invoice_no)
-                );
+                $qrCode = base64_encode(QrCode::format('svg')->size(60)->generate($order->fbr_invoice_no));
             }
 
-            // Pick the right icon for this order, same logic as the single invoice view
             $fbrImage = $business->business_type == 'pral' ? $pralImage : ($order->type == 'pos_invoice' ? $posImage : $digitalImage);
+
+            // Compute packing levels once per item (only if the setting is on)
+            $packing = $this->buildPackingData($items, $packingInfoEnabled);
 
             return [
                 'order' => $order,
+                'items' => $items,
                 'customFields' => $customFields,
                 'qrCode' => $qrCode,
                 'fbrImage' => $fbrImage,
+                'packingLevels' => $packing['packingLevels'],
+                'showPackingLevels' => $packing['showPackingLevels'],
+                'packingCols' => $packing['packingCols'],
+                'packingHeaders' => $packing['packingHeaders'],
             ];
         });
 
@@ -1984,8 +2039,7 @@ class OrderController extends Controller
             'invoiceSettings',
             'logoBase64',
             'imcLogoBase64'
-        ))->setPaper('a4', 'portrait')
-            ->setOptions(['isRemoteEnabled' => true, 'isHtml5ParserEnabled' => true]);
+        ))->setPaper('a4', 'portrait')->setOptions(['isRemoteEnabled' => true, 'isHtml5ParserEnabled' => true]);
 
         return $pdf->download('Invoices - ' . readConfig('site_name') . '.pdf');
     }
@@ -2126,19 +2180,50 @@ class OrderController extends Controller
     {
         $businessId = session('business_id');
 
-        $order = Order::with([
-            'customer',
-            'products.product.unit',
-            'products.variation',
-            'products.qtyUnit',
-            'products.packing',
-            'business.invoiceSetting'
-        ])->findOrFail($id);
+        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
+        $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
+
+        $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
+        if ($packingInfoEnabled) {
+            $relations[] = 'products.product.packingLevels.unit';
+        }
+
+        $order = Order::with($relations)->where('business_id', $businessId)->findOrFail($id);
         $business = Business::findOrFail($businessId);
         $fbrIntegration = FbrTokenService::isIntegrationEnabled();
-        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
 
-        return view('backend.orders.customer-tax-invoice.print-invoice', compact('order', 'business', 'fbrIntegration', 'invoiceSettings'));
+        $order->products->each->setRelation('order', $order);
+        $items = $order->products->where('is_accessory', 0)->values();
+
+        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)->orderBy('sort_order')->get();
+
+        // Keep only fields that have a non-empty value in at least one order item
+        $customFields = $allFields->filter(function ($field) use ($items) {
+            return $items->contains(function ($item) use ($field) {
+                $val = $item->custom_fields[$field->field_name] ?? null;
+                return $val !== null && $val !== '';
+            });
+        })->values();
+
+        [
+            'packingLevels' => $packingLevels,
+            'showPackingLevels' => $showPackingLevels,
+            'packingCols' => $packingCols,
+            'packingHeaders' => $packingHeaders
+        ] = $this->buildPackingData($items, $packingInfoEnabled);
+
+        return view('backend.orders.customer-tax-invoice.print-invoice', compact(
+            'order',
+            'business',
+            'fbrIntegration',
+            'invoiceSettings',
+            'customFields',
+            'items',
+            'packingLevels',
+            'showPackingLevels',
+            'packingCols',
+            'packingHeaders'
+        ));
     }
 
     public function collection(Request $request, $id)

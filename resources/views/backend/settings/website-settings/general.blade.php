@@ -664,6 +664,16 @@
 
                                 <div class="form-group d-flex align-items-center">
                                     <label class="switch">
+                                        <input type="hidden" name="is_show_packing_info" value="0">
+                                        <input type="checkbox" name="is_show_packing_info" value="1"
+                                            {{ isset($invoiceSetting) && $invoiceSetting->packing_info == 1 ? 'checked' : '' }}>
+                                        <span class="slider round"></span>
+                                    </label>
+                                    <span class="ml-3">Show Packing Info</span>
+                                </div>
+
+                                <div class="form-group d-flex align-items-center">
+                                    <label class="switch">
                                         <input type="hidden" name="is_show_invoice_number_invoice" value="0">
                                         <input type="checkbox" name="is_show_invoice_number_invoice" value="1"
                                             {{ isset($invoiceSetting) && $invoiceSetting->invoice_number == 1 ? 'checked' : '' }}>
