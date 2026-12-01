@@ -14,6 +14,7 @@ return new class extends Migration
         Schema::create('businesses', function (Blueprint $table) {
             $table->id();
             $table->string('business_name');
+            $table->enum('business_type', ['pos', 'digital', 'both', 'pral'])->default('pos');
             $table->string('industry')->nullable();
             $table->string('ntn')->nullable();
             $table->string('country')->nullable();

@@ -14,10 +14,12 @@ return new class extends Migration {
             $table->boolean('fbr_integration_enabled')->default(false)->after('invoice_environment');
         });
 
-        // If an order already has an FBR response, FBR must have been enabled at the time
-        DB::table('orders')
-            ->whereNotNull('api_status')
-            ->update(['fbr_integration_enabled' => true]);
+        // Older databases may have this response column; fresh schemas do not.
+        if (Schema::hasColumn('orders', 'api_status')) {
+            DB::table('orders')
+                ->whereNotNull('api_status')
+                ->update(['fbr_integration_enabled' => true]);
+        }
     }
 
     /**

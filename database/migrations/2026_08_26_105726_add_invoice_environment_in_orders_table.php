@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::table('orders', function (Blueprint $table) {
             $table->enum('invoice_environment', ['sandbox', 'production'])
-                ->after('fbr_invoice_no')->nullable();
+                ->after('invoice_number')->nullable();
         });
     }
 
