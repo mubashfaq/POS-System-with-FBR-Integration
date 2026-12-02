@@ -1812,47 +1812,6 @@ class OrderController extends Controller
         }
     }
 
-    private function buildPackingData($items, bool $enabled): array
-    {
-        $levelsByItem = [];
-        $headers = ['', '', ''];
-        $cols = 0;
-
-        if ($enabled) {
-            foreach ($items as $item) {
-                $levels = $item->packing_levels;
-                $levelsByItem[$item->id] = $levels;
-
-                if ($levels === null) {
-                    continue;
-                }
-
-                // Highest level that has a value in any item
-                foreach ($levels as $i => $cell) {
-                    if ($cell !== null) {
-                        $cols = max($cols, $i + 1);
-                    }
-                }
-
-                // Header name for each level, taken from the first item that has it
-                $titles = $item->product->packingLevels->where('packing_id', $item->packing_id)->sortBy('level')->take(3)->values();
-
-                foreach ($titles as $i => $l) {
-                    if ($headers[$i] === '') {
-                        $headers[$i] = $l->unit?->title ?? '';
-                    }
-                }
-            }
-        }
-
-        return [
-            'packingLevels' => $levelsByItem,
-            'showPackingLevels' => $cols > 0,
-            'packingCols' => $cols,
-            'packingHeaders' => array_slice($headers, 0, $cols),
-        ];
-    }
-
     public function invoice($id)
     {
         $businessId = session('business_id');
@@ -1861,9 +1820,6 @@ class OrderController extends Controller
         $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
 
         $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
-        if ($packingInfoEnabled) {
-            $relations[] = 'products.product.packingLevels.unit';
-        }
 
         $order = Order::with($relations)->where('business_id', $businessId)->findOrFail($id);
         $business = Business::findOrFail($businessId);
@@ -1871,6 +1827,8 @@ class OrderController extends Controller
 
         $order->products->each->setRelation('order', $order);
         $items = $order->products->where('is_accessory', 0)->values();
+
+        $showPackQty = $packingInfoEnabled && $items->contains(fn($item) => $item->pack_quantity_parts !== null);
 
         $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)->orderBy('sort_order')->get();
 
@@ -1882,13 +1840,6 @@ class OrderController extends Controller
             });
         })->values();
 
-        [
-            'packingLevels' => $packingLevels,
-            'showPackingLevels' => $showPackingLevels,
-            'packingCols' => $packingCols,
-            'packingHeaders' => $packingHeaders
-        ] = $this->buildPackingData($items, $packingInfoEnabled);
-
         $templateView = $this->resolveInvoiceTemplateView($invoiceSettings->template ?? null);
 
         return view($templateView, compact(
@@ -1898,10 +1849,7 @@ class OrderController extends Controller
             'invoiceSettings',
             'customFields',
             'items',
-            'packingLevels',
-            'showPackingLevels',
-            'packingCols',
-            'packingHeaders'
+            'showPackQty',
         ));
     }
 
@@ -1954,9 +1902,6 @@ class OrderController extends Controller
         $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
 
         $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
-        if ($packingInfoEnabled) {
-            $relations[] = 'products.product.packingLevels.unit';
-        }
 
         $orders = Order::with($relations)->whereIn('id', $ids)->where('business_id', $businessId)->orderBy('id', 'desc')->get();
 
@@ -2016,8 +1961,7 @@ class OrderController extends Controller
 
             $fbrImage = $business->business_type == 'pral' ? $pralImage : ($order->type == 'pos_invoice' ? $posImage : $digitalImage);
 
-            // Compute packing levels once per item (only if the setting is on)
-            $packing = $this->buildPackingData($items, $packingInfoEnabled);
+            $showPackQty = $packingInfoEnabled && $items->contains(fn($item) => $item->pack_quantity_parts !== null);
 
             return [
                 'order' => $order,
@@ -2025,10 +1969,7 @@ class OrderController extends Controller
                 'customFields' => $customFields,
                 'qrCode' => $qrCode,
                 'fbrImage' => $fbrImage,
-                'packingLevels' => $packing['packingLevels'],
-                'showPackingLevels' => $packing['showPackingLevels'],
-                'packingCols' => $packing['packingCols'],
-                'packingHeaders' => $packing['packingHeaders'],
+                'showPackQty' => $showPackQty,
             ];
         });
 
@@ -2184,9 +2125,6 @@ class OrderController extends Controller
         $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
 
         $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
-        if ($packingInfoEnabled) {
-            $relations[] = 'products.product.packingLevels.unit';
-        }
 
         $order = Order::with($relations)->where('business_id', $businessId)->findOrFail($id);
         $business = Business::findOrFail($businessId);
@@ -2205,12 +2143,7 @@ class OrderController extends Controller
             });
         })->values();
 
-        [
-            'packingLevels' => $packingLevels,
-            'showPackingLevels' => $showPackingLevels,
-            'packingCols' => $packingCols,
-            'packingHeaders' => $packingHeaders
-        ] = $this->buildPackingData($items, $packingInfoEnabled);
+        $showPackQty = $packingInfoEnabled && $items->contains(fn($item) => $item->pack_quantity_parts !== null);
 
         return view('backend.orders.customer-tax-invoice.print-invoice', compact(
             'order',
@@ -2219,10 +2152,7 @@ class OrderController extends Controller
             'invoiceSettings',
             'customFields',
             'items',
-            'packingLevels',
-            'showPackingLevels',
-            'packingCols',
-            'packingHeaders'
+            'showPackQty',
         ));
     }
 

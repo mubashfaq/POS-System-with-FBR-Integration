@@ -79,81 +79,34 @@ class OrderProduct extends Model
         return (string) ($qty == (int) $qty ? (int) $qty : round($qty, 4));
     }
 
-    public function getPackingLevelsAttribute(): ?array
-    {
-        if (!$this->packing_id || !$this->product) {
-            return null;
-        }
-
-        $levels = $this->product->packingLevels->where('packing_id', $this->packing_id)->sortBy('level')->take(3)->values();
-        $count = $levels->count();
-
-        if ($count < 2) {
-            return null;
-        }
-
-        // Base units contained in 1 unit of each level
-        $perUnit = [];
-        for ($i = $count - 1; $i >= 0; $i--) {
-            $baseQty = (float) $levels[$i]->base_qty;
-
-            if ($baseQty > 0) {
-                $perUnit[$i] = $baseQty;
-            } elseif ($i === $count - 1) {
-                $perUnit[$i] = 1;
-            } else {
-                $perUnit[$i] = max((float) $levels[$i]->contains_qty, 1) * $perUnit[$i + 1];
-            }
-        }
-
-        // Level of the unit the user selected
-        $start = 0;
-        if ($this->qty_unit_id) {
-            foreach ($levels as $i => $lvl) {
-                if ((int) $lvl->unit_id === (int) $this->qty_unit_id) {
-                    $start = $i;
-                    break;
-                }
-            }
-        }
-
-        $quantity = (float) $this->quantity; // stored in base (lowest) unit
-
-        // Slots stay in their real position; null = show "-"
-        $result = [null, null, null];
-
-        for ($i = $start; $i < $count; $i++) {
-            $unit = $levels[$i]->unit;
-            $result[$i] = [
-                'qty' => $this->formatQty($quantity / $perUnit[$i]),
-                'unit' => $unit?->short_name ?: ($unit?->title ?? ''),
-            ];
-        }
-
-        return $result;
-    }
-
-    // Quantity column split into number + unit (short name)
-    public function getQuantityPartsAttribute(): array
+    // Selected pack unit (Carton, Box...). null when there is no packing or the base unit was selected.
+    public function getPackQuantityPartsAttribute(): ?array
     {
         $factor = (float) ($this->base_qty_factor ?? 1);
 
-        if ($this->packing_id && $this->qty_unit_id && $factor > 1) {
-            $entered = (float) ($this->entered_qty ?? ($this->quantity / $factor));
-            $unit = $this->qtyUnit;
-            $fallback = 'Carton';
-        } else {
-            $entered = (float) $this->quantity;
-            $unit = $this->product?->unit ?? $this->qtyUnit;
-            $fallback = '';
+        if (!$this->packing_id || !$this->qty_unit_id || $factor <= 1) {
+            return null;
         }
+
+        $entered = (float) ($this->entered_qty ?? ($this->quantity / $factor));
+        $unit = $this->qtyUnit;
 
         return [
             'qty' => $this->formatQty($entered),
-            'unit' => $unit?->short_name ?: ($unit?->title ?? $fallback),
+            'unit' => $unit?->short_name ?: ($unit?->title ?? ''),
         ];
     }
 
+    // Quantity in the base unit (Piece, Litre...)
+    public function getBaseQuantityPartsAttribute(): array
+    {
+        $unit = $this->product?->unit ?? $this->qtyUnit;
+
+        return [
+            'qty' => $this->formatQty((float) $this->quantity),
+            'unit' => $unit?->short_name ?: ($unit?->title ?? ''),
+        ];
+    }
 
     public function getInvoiceUnitPriceAttribute(): float
     {

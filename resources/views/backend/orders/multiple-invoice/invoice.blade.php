@@ -99,10 +99,7 @@
             $customFields = $data['customFields'];
             $qrCode = $data['qrCode'];
             $fbrImage = $data['fbrImage'];
-            $packingLevels = $data['packingLevels'];
-            $showPackingLevels = $data['showPackingLevels'];
-            $packingHeaders = $data['packingHeaders'];
-            $packingCols = $data['packingCols'];
+            $showPackQty = $data['showPackQty'];
         @endphp
         <div class="invoice-page">
 
@@ -188,12 +185,10 @@
                             <th>HS Code</th>
                             <th>UOM</th>
                         @endif
-                        <th>Quantity</th>
-                        @if ($showPackingLevels)
-                            @for ($i = 0; $i < $packingCols; $i++)
-                                <th>{{ $packingHeaders[$i] }}</th>
-                            @endfor
+                        @if ($showPackQty)
+                            <th class="text-center">Pack Quantity</th>
                         @endif
+                        <th class="text-center">Quantity</th>
                         @if (($invoiceSettings?->unit_price ?? 0) == 1)
                             <th>Unit Price {{ currency()->symbol ?? '' }}</th>
                         @endif
@@ -209,7 +204,7 @@
                         $totalFurtherTax = 0;
                         $totalInclTax = 0;
                     @endphp
-                    @foreach ($order->products->where('is_accessory', 0) as $item)
+                    @foreach ($items as $item)
                         <tr>
                             <td>{{ $loop->index + 1 }}</td>
                             <td>
@@ -226,22 +221,20 @@
                                 <td>{{ $item->hsCode }}</td>
                                 <td>{{ $item->uom }}</td>
                             @endif
-                            @php $qp = $item->quantity_parts; @endphp
-                            <td class="text-center">
-                                {{ $qp['qty'] }}<br><small>{{ $qp['unit'] }}</small>
-                            </td>
-                            @if ($showPackingLevels)
-                                @php $levels = $packingLevels[$item->id] ?? null; @endphp
-                                @for ($i = 0; $i < $packingCols; $i++)
-                                    <td class="text-center">
-                                        @if ($levels && $levels[$i])
-                                            {{ $levels[$i]['qty'] }}<br><small>{{ $levels[$i]['unit'] }}</small>
-                                        @else
-                                            -
-                                        @endif
-                                    </td>
-                                @endfor
+                            @if ($showPackQty)
+                                @php $pq = $item->pack_quantity_parts; @endphp
+                                <td class="text-center">
+                                    @if ($pq)
+                                        {{ $pq['qty'] }}<br><small>{{ $pq['unit'] }}</small>
+                                    @else
+                                        -
+                                    @endif
+                                </td>
                             @endif
+                            @php $bq = $item->base_quantity_parts; @endphp
+                            <td class="text-center">
+                                {{ $bq['qty'] }}<br><small>{{ $bq['unit'] }}</small>
+                            </td>
                             @if (($invoiceSettings?->unit_price ?? 0) == 1)
                                 <td>{{ number_format($item->invoice_unit_price, 2) }}</td>
                             @endif

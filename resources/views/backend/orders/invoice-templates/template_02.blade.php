@@ -80,12 +80,10 @@
                                     <th>HS Code</th>
                                     <th>UOM</th>
                                 @endif
-                                <th>Qty</th>
-                                @if ($showPackingLevels)
-                                    @for ($i = 0; $i < $packingCols; $i++)
-                                        <th>{{ $packingHeaders[$i] }}</th>
-                                    @endfor
+                                @if ($showPackQty)
+                                    <th class="text-center">Pack Quantity</th>
                                 @endif
+                                <th class="text-center">Quantity</th>
                                 <th class="text-right">Unit Price {{ currency()->symbol ?? '' }}</th>
                                 <th class="text-right">Excl. Tax {{ currency()->symbol ?? '' }}</th>
                                 <th class="text-right">Tax {{ currency()->symbol ?? '' }}</th>
@@ -114,22 +112,20 @@
                                         <td>{{ $item->product->hsCode }}</td>
                                         <td>{{ $item->product->uom }}</td>
                                     @endif
-                                    @php $qp = $item->quantity_parts; @endphp
-                                    <td class="text-center">
-                                        {{ $qp['qty'] }}<br><small>{{ $qp['unit'] }}</small>
-                                    </td>
-                                    @if ($showPackingLevels)
-                                        @php $levels = $packingLevels[$item->id] ?? null; @endphp
-                                        @for ($i = 0; $i < $packingCols; $i++)
-                                            <td class="text-center">
-                                                @if ($levels && $levels[$i])
-                                                    {{ $levels[$i]['qty'] }}<br><small>{{ $levels[$i]['unit'] }}</small>
-                                                @else
-                                                    -
-                                                @endif
-                                            </td>
-                                        @endfor
+                                    @if ($showPackQty)
+                                        @php $pq = $item->pack_quantity_parts; @endphp
+                                        <td class="text-center">
+                                            @if ($pq)
+                                                {{ $pq['qty'] }}<br><small>{{ $pq['unit'] }}</small>
+                                            @else
+                                                -
+                                            @endif
+                                        </td>
                                     @endif
+                                    @php $bq = $item->base_quantity_parts; @endphp
+                                    <td class="text-center">
+                                        {{ $bq['qty'] }}<br><small>{{ $bq['unit'] }}</small>
+                                    </td>
                                     <td class="text-right">{{ number_format($item->invoice_unit_price, 2) }}</td>
 
                                     @php
