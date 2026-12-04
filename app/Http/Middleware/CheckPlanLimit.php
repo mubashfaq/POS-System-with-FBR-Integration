@@ -38,7 +38,7 @@ class CheckPlanLimit
         };
 
         if (!$allowed) {
-            $businessType = $this->planService->businessType();
+            $businessType = $this->planService->businessType($businessId);
             $messages = [
                 'invoice' => $this->invoiceLimitMessage($businessType, $invoiceType),
                 'user'    => 'You have reached your user limit. Please upgrade your plan.',

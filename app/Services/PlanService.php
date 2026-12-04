@@ -29,9 +29,9 @@ class PlanService
         return $this->getSubscription($businessId) !== null;
     }
 
-    public function businessType(): string
+    public function businessType(?int $businessId = null): string
     {
-        $businessId = session('business_id');
+        $businessId = $businessId ?? session('business_id');
 
         return Business::where('id', $businessId)
             ->value('business_type') ?? 'both';
@@ -47,7 +47,7 @@ class PlanService
         }
 
         $plan         = $sub->plan;
-        $businessType = $this->businessType();
+        $businessType = $this->businessType($businessId);
 
         // pos or digital business → single shared pool, no per-type cap
         if ($businessType !== 'both') {
@@ -185,7 +185,7 @@ class PlanService
             return [
                 'plan'          => null,
                 'period'        => null,
-                'business_type' => $this->businessType(),
+                'business_type' => $this->businessType($businessId),
                 'invoices'      => [
                     'mode'      => 'shared',
                     'used'      => 0,
@@ -204,7 +204,7 @@ class PlanService
         }
 
         $plan         = $sub->plan;
-        $businessType = $this->businessType();
+        $businessType = $this->businessType($businessId);
         $countFrom    = $sub->countFrom();
         $usersUsed    = UserBusiness::where('business_id', $businessId)->count();
 
@@ -282,7 +282,7 @@ class PlanService
             ];
         }
 
-        $businessType = $this->businessType();
+        $businessType = $this->businessType($businessId);
         $warning      = null;
 
         if ($businessType !== 'both') {
