@@ -28,7 +28,7 @@ const Field = ({ label, required, children, alignStart }) => (
     </div>
 );
 
-export default function Pos({ businessType, draftButtonEnabled, fbrEnabled }) {
+export default function Pos({ businessType, draftButtonEnabled, fbrEnabled, packingInfoEnabled }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const [products, setProducts] = useState([]);
@@ -1025,6 +1025,7 @@ export default function Pos({ businessType, draftButtonEnabled, fbrEnabled }) {
                 paid={paid}
                 orderDiscount={orderDiscount}
                 fbrEnabled={fbrEnabled}
+                packingInfo={packingInfoEnabled}
                 isSubmitting={isSubmitting}
             />
             <Toaster position="top-right" reverseOrder={false} />

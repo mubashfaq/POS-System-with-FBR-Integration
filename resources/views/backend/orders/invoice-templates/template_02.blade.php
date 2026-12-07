@@ -116,7 +116,7 @@
                                         @php $pq = $item->pack_quantity_parts; @endphp
                                         <td class="text-center">
                                             @if ($pq)
-                                                {{ $pq['qty'] }}<br><small>{{ $pq['unit'] }}</small>
+                                                {{ $pq['qty'] }} <small>{{ $pq['unit'] }}</small>
                                             @else
                                                 -
                                             @endif
@@ -124,7 +124,7 @@
                                     @endif
                                     @php $bq = $item->base_quantity_parts; @endphp
                                     <td class="text-center">
-                                        {{ $bq['qty'] }}<br><small>{{ $bq['unit'] }}</small>
+                                        {{ $bq['qty'] }} <small>{{ $bq['unit'] }}</small>
                                     </td>
                                     <td class="text-right">{{ number_format($item->invoice_unit_price, 2) }}</td>
 

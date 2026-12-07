@@ -3,7 +3,7 @@
 @section('content')
     <div id="cartDigitalInvoiceNew" data-draft-button="{{ $draftButtonEnabled ? '1' : '0' }}"
         data-fbr-enabled="{{ $fbrEnabled ? '1' : '0' }}" data-custom-field-button="{{ $customFieldButton ? '1' : '0' }}"
-        data-is-super-admin="{{ auth()->user()->hasRole('super_admin') ? 1 : 0 }}"
+        data-is-super-admin="{{ auth()->user()->hasRole('super_admin') ? 1 : 0 }}" data-packing-info="{{ $packingInfo ? '1' : '0' }}"
         data-custom-invoice-number="{{ $invoiceNumber ? '1' : '0' }}" data-po-number="{{ $poNumber ? '1' : '0' }}"></div>
     @push('style')
         <style>

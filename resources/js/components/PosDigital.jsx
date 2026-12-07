@@ -33,6 +33,7 @@ export default function Pos({
     draftButtonEnabled,
     customInvoiceNumberEnabled,
     poNumberEnabled,
+    packingInfoEnabled,
     fbrEnabled, }) {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -1066,6 +1067,7 @@ export default function Pos({
                 paid={paid}
                 orderDiscount={orderDiscount}
                 fbrEnabled={fbrEnabled}
+                packingInfo={packingInfoEnabled}
                 isSubmitting={isSubmitting}
             />
 

@@ -17,6 +17,8 @@ export function computeInvoiceRows(items = [], { orderType = "pos_invoice", cust
     const rows = items.filter((c) => !c._optimistic && !c.parent_cart_id && !c.is_accessory).map((raw) => {
         const isPacked = Boolean(raw.packing_id || raw.packing_levels?.length > 0);
         const factor = n(raw.base_qty_factor) || 1;
+        const hasPack = isPacked && factor > 1;
+
         const qty = isPacked && raw.entered_qty != null ? n(raw.entered_qty) : n(raw.quantity);
         const baseQty = isPacked ? qty * factor : qty;
         const price = n(raw.unit_price ?? raw.product?.discounted_price);
@@ -29,7 +31,7 @@ export function computeInvoiceRows(items = [], { orderType = "pos_invoice", cust
         const incl = excl + tax + further;
 
         exclTotal += excl; taxTotal += tax; furtherTotal += further; inclTotal += incl;
-        return { raw, qty, baseQty, factor, price, excl, tax, further, incl };
+        return { raw, qty, baseQty, factor, price, excl, tax, further, incl, hasPack };
     });
 
     return { rows, exclTotal, taxTotal, furtherTotal, inclTotal };
@@ -50,6 +52,7 @@ export default function InvoicePreview({
     fbrEnabled = false,
     isSubmitting = false,
     confirmText,
+    packingInfo = true,
 }) {
     const calc = useMemo(
         () => computeInvoiceRows(items, { orderType, customer }),
@@ -62,7 +65,8 @@ export default function InvoicePreview({
     const grand = calc.inclTotal - n(orderDiscount);
     const due = grand - n(paid);
     const empty = calc.rows.length === 0;
-    const colCount = 6 + customFields.length + (isPos ? 0 : 2);
+    const showPackQty = packingInfo && calc.rows.some((r) => r.hasPack);
+    const colCount = 7 + customFields.length + (isPos ? 0 : 2) + (showPackQty ? 1 : 0);
 
     return createPortal(
         <>
@@ -98,7 +102,8 @@ export default function InvoicePreview({
                                                     <th>UOM</th>
                                                 </>
                                             )}
-                                            <th>Quantity</th>
+                                            {showPackQty && <th className="text-center">Pack Quantity</th>}
+                                            <th className="text-center">Quantity</th>
                                             <th className="text-right">Unit price</th>
                                             <th className="text-right">Sales Excl. Tax</th>
                                             <th className="text-right">Sales Tax</th>
@@ -115,7 +120,8 @@ export default function InvoicePreview({
                                         )}
                                         {calc.rows.map((r, i) => {
                                             const p = r.raw.product || {};
-                                            const unit = r.raw.qty_unit_name || p.unit?.short_name || "";
+                                            const packUnit = r.raw.qty_unit?.short_name || r.raw.qty_unit_short_name || r.raw.qty_unit_name || "";
+                                            const baseUnit = p.unit?.short_name || r.raw.base_unit_short_name || r.raw.base_unit_name || "";
                                             return (
                                                 <tr key={r.raw.id}>
                                                     <td>{i + 1}</td>
@@ -136,13 +142,19 @@ export default function InvoicePreview({
                                                             <td>{r.raw.uom ?? p.uom ?? "—"}</td>
                                                         </>
                                                     )}
-                                                    <td>
-                                                        {r.qty} {unit}
-                                                        {r.factor > 1 && (
-                                                            <div className="small text-muted">
-                                                                (1 {unit} = {r.factor} {r.raw.base_unit_name || "Piece"})
-                                                            </div>
-                                                        )}
+                                                    {showPackQty && (
+                                                        <td className="text-center">
+                                                            {r.hasPack ? (
+                                                                <>
+                                                                    {r.qty} <small>{packUnit}</small>
+                                                                </>
+                                                            ) : (
+                                                                "-"
+                                                            )}
+                                                        </td>
+                                                    )}
+                                                    <td className="text-center">
+                                                        {r.baseQty} <small>{baseUnit}</small>
                                                     </td>
                                                     <td className="text-right">{money(r.price)}</td>
                                                     <td className="text-right">{money(r.excl)}</td>

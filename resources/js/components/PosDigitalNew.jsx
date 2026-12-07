@@ -49,6 +49,7 @@ export default function PosDigital({
     customInvoiceNumberEnabled,
     poNumberEnabled,
     fbrEnabled,
+    packingInfoEnabled,
     isSuperAdmin, }) {
     // ── Submission guard ───────────────────────────────────────────────────
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1062,6 +1063,7 @@ export default function PosDigital({
                 paid={paid}
                 orderDiscount={orderDiscount}
                 fbrEnabled={fbrEnabled}
+                packingInfo={packingInfoEnabled}
                 isSubmitting={isSubmitting}
             />
 

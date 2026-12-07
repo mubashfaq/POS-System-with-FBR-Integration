@@ -19,6 +19,7 @@
         data-business-type="{{ $businessType }}"
         data-draft-button="{{ $draftButtonEnabled ? '1' : '0' }}"
         data-fbr-enabled="{{ $fbrEnabled ? '1' : '0' }}"
+        data-packing-info="{{ $packingInfo ? '1' : '0' }}"
     ></div>
 @push('style')
 <style>

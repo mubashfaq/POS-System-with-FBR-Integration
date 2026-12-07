@@ -25,6 +25,7 @@ class CartController extends Controller
         $businessId = session('business_id');
         $businesstype = Business::where('id', $businessId)->value('business_type');
         $cartSetting = CartSetting::where('business_id', $businessId)->value('draft_btn');
+        $invoiceSetting = InvoiceSetting::where('business_id', $businessId)->first(['packing_info']);
         $fbrEnabled = FbrTokenService::isIntegrationEnabled();
 
 
@@ -34,6 +35,7 @@ class CartController extends Controller
             'businessType' => $businesstype,
             'draftButtonEnabled' => $cartSetting,
             'fbrEnabled' => $fbrEnabled,
+            'packingInfo' => $invoiceSetting?->packing_info,
         ]);
     }
 
@@ -437,7 +439,7 @@ class CartController extends Controller
     {
         $businessId = session('business_id');
         $cartSetting = CartSetting::where('business_id', $businessId)->first(['draft_btn', 'custom_field_btn']);
-        $invoiceSetting = InvoiceSetting::where('business_id', $businessId)->first(['invoice_number', 'po_number']);
+        $invoiceSetting = InvoiceSetting::where('business_id', $businessId)->first(['invoice_number', 'po_number', 'packing_info']);
         $fbrEnabled = FbrTokenService::isIntegrationEnabled();
 
         // clear cart
@@ -449,6 +451,7 @@ class CartController extends Controller
                 'customFieldButton' => $cartSetting?->custom_field_btn,
                 'invoiceNumber' => $invoiceSetting?->invoice_number,
                 'poNumber' => $invoiceSetting?->po_number,
+                'packingInfo' => $invoiceSetting?->packing_info,
                 'fbrEnabled' => $fbrEnabled,
             ]);
         }
@@ -456,6 +459,7 @@ class CartController extends Controller
             'draftButtonEnabled' => $cartSetting?->draft_btn,
             'invoiceNumber' => $invoiceSetting?->invoice_number,
             'poNumber' => $invoiceSetting?->po_number,
+            'packingInfo' => $invoiceSetting?->packing_info,
             'fbrEnabled' => $fbrEnabled,
         ]);
 
