@@ -124,17 +124,19 @@ Route::prefix('admin')->as('backend.admin.')->middleware(['admin', 'sanitize'])-
             Route::delete('/{id}', 'destroy')->name('destroy');
         });
 
-    //  Subscription management
-    Route::prefix('subscription')->name('subscription.')->group(function () {
-    
-        Route::get('/',             [SubscriptionController::class, 'index'])->name('index');
-        Route::post('/',            [SubscriptionController::class, 'store'])->name('store');
+    // Subscription management
+    Route::controller(SubscriptionController::class)->prefix('subscription')->name('subscription.')->group(function () {
+
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::get('/list', 'list')->name('list');
+
         Route::middleware('subscription.status')->group(function () {
-            Route::post('/change-plan', [SubscriptionController::class, 'changePlan'])->name('change-plan.update');
-            Route::patch('/status', [SubscriptionController::class, 'updateStatus'])->name('update-status');
-            Route::post('/cancel',      [SubscriptionController::class, 'cancel'])->name('cancel');
-            Route::get('/cancelled',    [SubscriptionController::class, 'cancelled'])->name('cancelled');
-            Route::get('/expired',      [SubscriptionController::class, 'expired'])->name('expired');
+            Route::post('/change-plan', 'changePlan')->name('change-plan.update');
+            Route::patch('/status', 'updateStatus')->name('update-status');
+            Route::post('/cancel', 'cancel')->name('cancel');
+            Route::get('/cancelled', 'cancelled')->name('cancelled');
+            Route::get('/expired', 'expired')->name('expired');
         });
     });
     // Plan CRUD
