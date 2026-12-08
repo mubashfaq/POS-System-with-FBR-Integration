@@ -74,7 +74,39 @@ class OrderProduct extends Model
         return "1 {$qtyUnit} = {$factorFmt} {$baseUnit}";
     }
 
+    private function formatQty(float $qty): string
+    {
+        return (string) ($qty == (int) $qty ? (int) $qty : round($qty, 4));
+    }
 
+    // Selected pack unit (Carton, Box...). null when there is no packing or the base unit was selected.
+    public function getPackQuantityPartsAttribute(): ?array
+    {
+        $factor = (float) ($this->base_qty_factor ?? 1);
+
+        if (!$this->packing_id || !$this->qty_unit_id || $factor <= 1) {
+            return null;
+        }
+
+        $entered = (float) ($this->entered_qty ?? ($this->quantity / $factor));
+        $unit = $this->qtyUnit;
+
+        return [
+            'qty' => $this->formatQty($entered),
+            'unit' => $unit?->short_name ?: ($unit?->title ?? ''),
+        ];
+    }
+
+    // Quantity in the base unit (Piece, Litre...)
+    public function getBaseQuantityPartsAttribute(): array
+    {
+        $unit = $this->product?->unit ?? $this->qtyUnit;
+
+        return [
+            'qty' => $this->formatQty((float) $this->quantity),
+            'unit' => $unit?->short_name ?: ($unit?->title ?? ''),
+        ];
+    }
 
     public function getInvoiceUnitPriceAttribute(): float
     {

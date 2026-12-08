@@ -30,6 +30,10 @@ const getSuperAdminSetting = (element) => {
     return element?.dataset.isSuperAdmin === "1";
 };
 
+const getPackingInfoSetting = (element) => {
+    return element?.dataset.packingInfo === "1";
+};
+
 
 // POS
 const cartElement = document.getElementById("cart");
@@ -38,9 +42,7 @@ if (cartElement) {
     const businessType = cartElement.dataset.businessType;
     const draftButtonEnabled = getDraftButtonSetting(cartElement);
     const fbrEnabled = getFbrEnabled(cartElement);
-
-    // const poNumberEnabled =
-    //     getPoNumberSetting(cartElement);
+    const packingInfoEnabled = getPackingInfoSetting(cartElement);
 
     const cartRoot = createRoot(cartElement);
 
@@ -49,15 +51,14 @@ if (cartElement) {
             businessType={businessType}
             draftButtonEnabled={draftButtonEnabled}
             fbrEnabled={fbrEnabled}
-        // poNumberEnabled={poNumberEnabled}
+            packingInfoEnabled={packingInfoEnabled}
         />
     );
 }
 
 
 // POS Digital
-const cartDigitalInvoiceElement =
-    document.getElementById("cartDigitalInvoice");
+const cartDigitalInvoiceElement = document.getElementById("cartDigitalInvoice");
 
 if (cartDigitalInvoiceElement) {
 
@@ -65,6 +66,7 @@ if (cartDigitalInvoiceElement) {
     const customInvoiceNumberEnabled = getCustomInvoiceNumberSetting(cartDigitalInvoiceElement);
     const poNumberEnabled = getPoNumberSetting(cartDigitalInvoiceElement);
     const fbrEnabled = getFbrEnabled(cartDigitalInvoiceElement);
+    const packingInfoEnabled = getPackingInfoSetting(cartDigitalInvoiceElement);
     const cartRoot = createRoot(cartDigitalInvoiceElement);
 
     cartRoot.render(
@@ -73,14 +75,14 @@ if (cartDigitalInvoiceElement) {
             customInvoiceNumberEnabled={customInvoiceNumberEnabled}
             poNumberEnabled={poNumberEnabled}
             fbrEnabled={fbrEnabled}
+            packingInfoEnabled={packingInfoEnabled}
         />
     );
 }
 
 
 // POS Digital New
-const cartDigitalInvoiceNewElement =
-    document.getElementById("cartDigitalInvoiceNew");
+const cartDigitalInvoiceNewElement = document.getElementById("cartDigitalInvoiceNew");
 
 if (cartDigitalInvoiceNewElement) {
 
@@ -89,6 +91,7 @@ if (cartDigitalInvoiceNewElement) {
     const customInvoiceNumberEnabled = getCustomInvoiceNumberSetting(cartDigitalInvoiceNewElement);
     const poNumberEnabled = getPoNumberSetting(cartDigitalInvoiceNewElement);
     const fbrEnabled = getFbrEnabled(cartDigitalInvoiceNewElement);
+    const packingInfoEnabled = getPackingInfoSetting(cartDigitalInvoiceNewElement);
     const isSuperAdmin = getSuperAdminSetting(cartDigitalInvoiceNewElement);
     const cartRoot = createRoot(cartDigitalInvoiceNewElement);
 
@@ -99,6 +102,7 @@ if (cartDigitalInvoiceNewElement) {
             customInvoiceNumberEnabled={customInvoiceNumberEnabled}
             poNumberEnabled={poNumberEnabled}
             fbrEnabled={fbrEnabled}
+            packingInfoEnabled={packingInfoEnabled}
             isSuperAdmin={isSuperAdmin}
         />
     );

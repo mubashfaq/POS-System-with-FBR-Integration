@@ -4,12 +4,7 @@ import axios from "axios";
 import CustomerCreateModal from "./CustomerCreateModal";
 import toast from "react-hot-toast";
 
-const CustomerSelect = ({
-    setCustomerId,
-    setIsRegistered,
-    emptyCart,
-    small = false,
-}) => {
+const CustomerSelect = ({ setCustomerId, setCustomer, setIsRegistered, emptyCart, small = false }) => {
     const [customers, setCustomers] = useState([]);
     const [selectedCustomer, setSelectedCustomer] = useState({});
 
@@ -21,6 +16,7 @@ const CustomerSelect = ({
             const customerOptions = response?.data?.map((customer) => ({
                 value: customer.id,
                 label: customer.name,
+                data: customer,
             }));
 
             setCustomers(customerOptions);
@@ -33,10 +29,7 @@ const CustomerSelect = ({
     };
 
     const handleModalCreated = async (newCustomer) => {
-        const newOption = {
-            value: newCustomer.id,
-            label: newCustomer.name,
-        };
+        const newOption = { value: newCustomer.id, label: newCustomer.name, data: newCustomer };
 
         setCustomers((prev) => [newOption, ...prev]);
 
@@ -44,24 +37,26 @@ const CustomerSelect = ({
     };
 
     const handleChange = async (newValue) => {
-        if (!newValue || !newValue.value) return;
+        // cleared
+        if (!newValue || !newValue.value) {
+            setSelectedCustomer(null);
+            setCustomerId(undefined);
+            setCustomer?.(null);
+            return;
+        }
 
         setSelectedCustomer(newValue);
         setCustomerId(newValue.value);
+        setCustomer?.(newValue.data ?? { id: newValue.value, name: newValue.label }); // instant
 
         await emptyCart();
 
         try {
-            const res = await axios.post(
-                `/admin/select-customer/${newValue.value}`
-            );
-
-            if (!res.data.customer) {
-                throw new Error("Customer not found");
-            }
+            const res = await axios.post(`/admin/select-customer/${newValue.value}`);
+            if (!res.data.customer) throw new Error("Customer not found");
 
             setIsRegistered(res.data.customer.is_registered);
-
+            setCustomer?.(res.data.customer); // authoritative copy from the server
         } catch (err) {
             console.error(err);
             toast.error("Failed to change customer");

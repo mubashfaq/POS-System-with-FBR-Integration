@@ -18,12 +18,12 @@ class Kernel extends ConsoleKernel
      */
 
     protected $commands = [
-        \App\Console\Commands\RenewSubscriptions::class,
+        \App\Console\Commands\ExpireSubscriptions::class,
     ];
 
     protected function schedule(Schedule $schedule): void
     {
-        $schedule->command('subscriptions:renew')->dailyAt('00:05')->withoutOverlapping();
+        $schedule->command('subscriptions:expire')->dailyAt('00:05')->withoutOverlapping();
         $schedule->command('exchange:warm')->everyFourHours()->withoutOverlapping();
         $schedule->call(function () {
             // Log scheduler start

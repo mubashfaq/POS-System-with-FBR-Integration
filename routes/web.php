@@ -96,7 +96,7 @@ Route::post('/admin/set-customer-session', function(Request $request) {
 })->middleware(['admin']);
 
 
-Route::prefix('admin')->as('backend.admin.')->middleware(['admin'])->group(function () {
+Route::prefix('admin')->as('backend.admin.')->middleware(['admin', 'sanitize'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::resource('products', ProductController::class);
     Route::resource('brands', BrandController::class);

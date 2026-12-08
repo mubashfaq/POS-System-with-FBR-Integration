@@ -70,7 +70,7 @@ class Subscription extends Model
         return $query->where('status', 'active');
     }
 
-    public function scopeDueForRenewal($query)
+    public function scopeDueForExpiration($query)
     {
         return $query->where('status', 'active')
                      ->where('current_period_end', '<=', now());

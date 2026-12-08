@@ -19,6 +19,7 @@ class InvoiceSetting extends Model
         'customer',
         'sale_tax_number',
         'unit_price',
+        'packing_info',
         'invoice_number',
         'po_number',
         'date_on_top',

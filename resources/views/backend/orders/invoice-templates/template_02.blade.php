@@ -80,7 +80,10 @@
                                     <th>HS Code</th>
                                     <th>UOM</th>
                                 @endif
-                                <th>Qty</th>
+                                @if ($showPackQty)
+                                    <th class="text-center">Pack Quantity</th>
+                                @endif
+                                <th class="text-center">Quantity</th>
                                 <th class="text-right">Unit Price {{ currency()->symbol ?? '' }}</th>
                                 <th class="text-right">Excl. Tax {{ currency()->symbol ?? '' }}</th>
                                 <th class="text-right">Tax {{ currency()->symbol ?? '' }}</th>
@@ -95,7 +98,7 @@
                                 $totalInclTax = 0;
                             @endphp
 
-                            @foreach ($order->products->where('is_accessory', 0) as $item)
+                            @foreach ($items as $item)
                                 <tr>
                                     <td>{{ $loop->index + 1 }}</td>
                                     <td>
@@ -109,11 +112,19 @@
                                         <td>{{ $item->product->hsCode }}</td>
                                         <td>{{ $item->product->uom }}</td>
                                     @endif
-                                    <td>
-                                        {{ $item->quantity_text ?: $item->quantity . ' ' . optional($item->product->unit)->short_name }}
-                                        @if ($item->packing_description)
-                                            <br><small>({{ $item->packing_description }})</small>
-                                        @endif
+                                    @if ($showPackQty)
+                                        @php $pq = $item->pack_quantity_parts; @endphp
+                                        <td class="text-center">
+                                            @if ($pq)
+                                                {{ $pq['qty'] }} <small>{{ $pq['unit'] }}</small>
+                                            @else
+                                                -
+                                            @endif
+                                        </td>
+                                    @endif
+                                    @php $bq = $item->base_quantity_parts; @endphp
+                                    <td class="text-center">
+                                        {{ $bq['qty'] }} <small>{{ $bq['unit'] }}</small>
                                     </td>
                                     <td class="text-right">{{ number_format($item->invoice_unit_price, 2) }}</td>
 
@@ -200,9 +211,7 @@
 
                 @if (!empty($invoiceSettings->thanks_for_shopping) && $invoiceSettings->thanks_for_shopping == 1)
                     <p class="invoice-note">
-                        @if (readConfig('is_show_note_invoice'))
-                            {{ readConfig('note_to_customer_invoice') }}
-                        @endif
+                        {{ readConfig('note_to_customer_invoice') }}
                     </p>
                 @endif
 

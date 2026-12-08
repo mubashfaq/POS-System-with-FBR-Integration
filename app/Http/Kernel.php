@@ -41,7 +41,7 @@ class Kernel extends HttpKernel
 
         'api' => [
             // \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
-            \Illuminate\Routing\Middleware\ThrottleRequests::class.':api',
+            \Illuminate\Routing\Middleware\ThrottleRequests::class . ':api',
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
         ],
     ];
@@ -62,6 +62,7 @@ class Kernel extends HttpKernel
         'guest' => \App\Http\Middleware\RedirectIfAuthenticated::class,
         'password.confirm' => \Illuminate\Auth\Middleware\RequirePassword::class,
         'signed' => \App\Http\Middleware\ValidateSignature::class,
+        'sanitize' => \App\Http\Middleware\SanitizeInput::class,
         'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
         'admin' => \App\Http\Middleware\AdminMiddleware::class,
@@ -76,7 +77,7 @@ class Kernel extends HttpKernel
 
     protected $routeMiddleware = [
         'plan.limit' => \App\Http\Middleware\CheckPlanLimit::class,
-        'feature'    => \App\Http\Middleware\RequireFeature::class,
+        'feature' => \App\Http\Middleware\RequireFeature::class,
         'subscription.status' => \App\Http\Middleware\CheckSubscriptionStatus::class,
     ];
 }

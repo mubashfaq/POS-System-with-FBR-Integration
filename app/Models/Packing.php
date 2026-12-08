@@ -45,24 +45,7 @@ class Packing extends Model
             return $this->name ?? '';
         }
 
-        $topBaseQty = (float) ($levels->first()->base_qty ?? 1);
-        if ($topBaseQty <= 0) {
-            $topBaseQty = 1;
-        }
-
-        $parts = [];
-        foreach ($levels as $lvl) {
-            $baseQty = (float) $lvl->base_qty;
-            $ratio = $baseQty > 0 ? ($topBaseQty / $baseQty) : 0;
-            $formattedRatio = rtrim(rtrim(number_format($ratio, 4, '.', ''), '0'), '.');
-            if ($formattedRatio === '') {
-                $formattedRatio = '0';
-            }
-            $unitTitle = $lvl->unit?->title ?? 'Unit';
-            $parts[] = "{$formattedRatio} {$unitTitle}";
-        }
-
-        return implode(' = ', $parts);
+        return $levels->map(fn($lvl) => $lvl->unit?->title)->filter()->implode(' → ');
     }
 }
 

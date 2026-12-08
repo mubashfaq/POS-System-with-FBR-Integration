@@ -60,7 +60,7 @@ class PurchaseController extends Controller
                                 $name .= ' – ' . e($item->variation->label);
                             }
 
-                            return $name . ' (' . $item->quantity . ')';
+                            return $name . ' (' . format_decimal($item->quantity) . ')';
                         })
                         ->filter()
                         ->implode(', ');
@@ -209,6 +209,21 @@ class PurchaseController extends Controller
     private function addPurchaseLine(Purchase $purchase, array $line, int $businessId): void
     {
         [$product, $variation] = $this->resolveStockUnit($line, $businessId);
+
+        // Check stock rule for products with packaging:
+        if (!empty($product->default_packing_id) || $product->packingLevels()->exists()) {
+            $existingStock = PurchaseItem::where('product_id', $product->id)
+                ->when($variation, fn($q) => $q->where('product_variation_id', $variation->id))
+                ->when($purchase->id, fn($q) => $q->where('purchase_id', '!=', $purchase->id))
+                ->where('remaining_qty', '>', 0.0001)
+                ->exists();
+
+            if ($existingStock || (float) ($product->quantity ?? 0) > 0.0001) {
+                $label = $product->name . ($variation ? ' – ' . $variation->label : '');
+                throw new \Exception("Product '{$label}' has packaging and already has active stock remaining. You must finish existing stock before adding more stock to this product, or create a new product.");
+            }
+        }
+
         $qty = (float) $line['qty'];
 
         $item = PurchaseItem::create([

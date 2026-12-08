@@ -117,9 +117,9 @@ class Product extends Model
         return $this->belongsTo(Packing::class, 'default_packing_id');
     }
 
-    public function unitPrices()
+    public function packingLevels()
     {
-        return $this->hasMany(ProductUnitPrice::class, 'product_id');
+        return $this->hasMany(ProductPackingLevel::class, 'product_id')->orderBy('level');
     }
 
     public function variations()

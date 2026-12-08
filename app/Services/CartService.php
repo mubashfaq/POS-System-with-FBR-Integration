@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Packing;
 use App\Models\PosCart;
 use App\Models\Product;
-use App\Models\ProductUnitPrice;
 use App\Models\ProductVariation;
 use App\Models\PurchaseItem;
 use App\Models\quantity_validation;
@@ -101,8 +100,8 @@ class CartService
 
             if ($resolvedUnitId) {
                 try {
-                    $level = UomConverter::resolve($packingId, $resolvedUnitId);
-                    $factor = (float) $level->base_qty;
+                    $level = UomConverter::resolve($packingId, $resolvedUnitId, $product->id);
+                    $factor = (float) ($level->base_qty ?? 1);
                 } catch (\Throwable $e) {
                     $factor = 1.0;
                 }
@@ -111,8 +110,8 @@ class CartService
             $packingId = (int) $cartItem->packing_id;
             $resolvedUnitId = $qtyUnitId ? (int) $qtyUnitId : (int) $cartItem->qty_unit_id;
             try {
-                $level = UomConverter::resolve($packingId, $resolvedUnitId);
-                $factor = (float) $level->base_qty;
+                $level = UomConverter::resolve($packingId, $resolvedUnitId, $cartItem->product_id ?? $product->id);
+                $factor = (float) ($level->base_qty ?? 1);
             } catch (\Throwable $e) {
                 $factor = 1.0;
             }
@@ -140,21 +139,8 @@ class CartService
             }
         }
 
-        if ($resolvedUnitId) {
-            $unitPriceRow = ProductUnitPrice::where('product_id', $product->id)
-                ->where('unit_id', $resolvedUnitId)
-                ->first();
-
-            if ($unitPriceRow) {
-                $enteredUnitPrice = (float) $unitPriceRow->sale_price;
-            } else {
-                $basePrice = $cartItem?->price_override ?? ($variation ? $variation->price : $product->discounted_price);
-                $enteredUnitPrice = round((float) $basePrice * $factor, 4);
-            }
-        } else {
-            $basePrice = $cartItem?->price_override ?? ($variation ? $variation->price : $product->discounted_price);
-            $enteredUnitPrice = (float) $basePrice;
-        }
+        $basePrice = $cartItem?->price_override ?? ($variation ? $variation->price : ($product->discounted_price > 0 ? $product->discounted_price : $product->price));
+        $enteredUnitPrice = $resolvedUnitId ? round((float) $basePrice * $factor, 4) : (float) $basePrice;
 
         $baseTotal = round($enteredQty * $enteredUnitPrice, 2);
         $furtherTax = $this->calculateFurtherTax($product, $baseTotal, $registrationStatus);
@@ -209,17 +195,12 @@ class CartService
         $quantityVal = quantity_validation::where('business_id', $businessId)->firstOrFail();
         $isValidationDisabled = $quantityVal->product_quantity_validation === 'disabled';
 
-        $product = Product::where('id', $productId)
-            ->where('business_id', $businessId)
-            ->firstOrFail();
+        $product = Product::where('id', $productId)->where('business_id', $businessId)->firstOrFail();
 
         $variation = null;
         if ($product->has_variations) {
             abort_if(!$variationId, 422, "Select a variation for {$product->name}.");
-            $variation = ProductVariation::where('id', $variationId)
-                ->where('product_id', $product->id)
-                ->where('status', 1)
-                ->firstOrFail();
+            $variation = ProductVariation::where('id', $variationId)->where('product_id', $product->id)->where('status', 1)->firstOrFail();
         }
 
         $availableStock = (float) ($variation ? $variation->quantity : ($product->quantity ?? 0));
@@ -230,9 +211,7 @@ class CartService
 
         $purchaseItem = null;
         if ($purchaseItemId) {
-            $query = PurchaseItem::where('id', $purchaseItemId)
-                ->where('product_id', $productId)
-                ->where('product_variation_id', $variationId);
+            $query = PurchaseItem::where('id', $purchaseItemId)->where('product_id', $productId)->where('product_variation_id', $variationId);
 
             if ($isValidationDisabled && !$skipStockCheck) {
                 $query->where('remaining_qty', '>', 0);
@@ -255,8 +234,8 @@ class CartService
 
             if ($resolvedUnitId) {
                 try {
-                    $level = UomConverter::resolve($packingId, $resolvedUnitId);
-                    $factor = (float) $level->base_qty;
+                    $level = UomConverter::resolve($packingId, $resolvedUnitId, $product->id);
+                    $factor = (float) ($level->base_qty ?? 1);
                 } catch (\Throwable $e) {
                     $factor = 1.0;
                 }
@@ -274,21 +253,8 @@ class CartService
             }
         }
 
-        if ($resolvedUnitId) {
-            $unitPriceRow = ProductUnitPrice::where('product_id', $product->id)
-                ->where('unit_id', $resolvedUnitId)
-                ->first();
-
-            if ($unitPriceRow) {
-                $enteredUnitPrice = (float) $unitPriceRow->sale_price;
-            } else {
-                $basePrice = $variation ? $variation->price : $product->discounted_price;
-                $enteredUnitPrice = round((float) $basePrice * $factor, 4);
-            }
-        } else {
-            $basePrice = $variation ? $variation->price : $product->discounted_price;
-            $enteredUnitPrice = (float) $basePrice;
-        }
+        $basePrice = $variation ? $variation->price : ($product->discounted_price > 0 ? $product->discounted_price : $product->price);
+        $enteredUnitPrice = $resolvedUnitId ? round((float) $basePrice * $factor, 4) : (float) $basePrice;
 
         $baseTotal = round($enteredQty * $enteredUnitPrice, 2);
         $furtherTax = $this->calculateFurtherTax($product, $baseTotal, $registrationStatus);
@@ -379,8 +345,8 @@ class CartService
 
         $factor = 1.0;
         if ($cart->packing_id && $cart->qty_unit_id) {
-            $level = UomConverter::resolve($cart->packing_id, $cart->qty_unit_id);
-            $factor = (float) $level->base_qty;
+            $level = UomConverter::resolve($cart->packing_id, $cart->qty_unit_id, $cart->product_id);
+            $factor = (float) ($level->base_qty ?? 1);
         }
 
         $enteredQty = ($cart->packing_id ? (float) ($cart->entered_qty ?? 1) : (float) $cart->quantity) + 1;
@@ -429,8 +395,8 @@ class CartService
 
         $factor = 1.0;
         if ($cart->packing_id && $cart->qty_unit_id) {
-            $level = UomConverter::resolve($cart->packing_id, $cart->qty_unit_id);
-            $factor = (float) $level->base_qty;
+            $level = UomConverter::resolve($cart->packing_id, $cart->qty_unit_id, $cart->product_id);
+            $factor = (float) ($level->base_qty ?? 1);
         }
 
         $enteredQty = ($cart->packing_id ? (float) ($cart->entered_qty ?? 1) : (float) $cart->quantity) - 1;
@@ -484,8 +450,8 @@ class CartService
 
         $factor = 1.0;
         if ($cart->packing_id && $cart->qty_unit_id) {
-            $level = UomConverter::resolve($cart->packing_id, $cart->qty_unit_id);
-            $factor = (float) $level->base_qty;
+            $level = UomConverter::resolve($cart->packing_id, $cart->qty_unit_id, $cart->product_id);
+            $factor = (float) ($level->base_qty ?? 1);
         }
 
         $enteredQty = (float) $quantity;
@@ -565,24 +531,16 @@ class CartService
             }
         }
 
-        $level = UomConverter::resolve($cart->packing_id, $qtyUnitId);
-        $factor = (float) $level->base_qty;
+        $level = UomConverter::resolve($cart->packing_id, $qtyUnitId, $cart->product_id);
+        $factor = (float) ($level->base_qty ?? 1);
 
         $cart->qty_unit_id = $qtyUnitId;
         $enteredQty = (float) ($cart->entered_qty ?? 1);
         $newBaseQty = round($enteredQty * $factor, 4);
 
-        // Suggested price for the new unit
-        $unitPriceRow = ProductUnitPrice::where('product_id', $cart->product_id)
-            ->where('unit_id', $qtyUnitId)
-            ->first();
-
-        if ($unitPriceRow) {
-            $cart->entered_unit_price = (float) $unitPriceRow->sale_price;
-        } else {
-            $basePrice = $cart->price_override ?? $cart->variation?->price ?? $cart->product->discounted_price;
-            $cart->entered_unit_price = round((float) $basePrice * $factor, 4);
-        }
+        // Suggested price for the new unit (derived from product price * factor)
+        $basePrice = $cart->price_override ?? $cart->variation?->price ?? ($cart->product->discounted_price > 0 ? $cart->product->discounted_price : $cart->product->price);
+        $cart->entered_unit_price = round((float) $basePrice * $factor, 4);
 
         // Check stock with base quantity
         $quantityVal = quantity_validation::where('business_id', $businessId)->first();

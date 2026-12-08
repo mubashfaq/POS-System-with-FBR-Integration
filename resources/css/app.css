@@ -611,3 +611,48 @@
     outline: none;
     box-shadow: 0 0 0 2px rgba(253, 104, 2, 0.15);
 }
+
+
+/* Invoice Preview Footer */
+
+.invoice-preview-footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 15px 20px;
+    border-top: 1px solid #eeeeee;
+}
+
+.invoice-preview-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 9px;
+    flex-wrap: wrap;
+}
+
+/* Disabled buttons */
+.invoice-preview-actions .cb-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    filter: none;
+    box-shadow: none;
+}
+
+/* Mobile */
+@media (max-width: 576px) {
+    .invoice-preview-footer {
+        padding: 12px;
+    }
+
+    .invoice-preview-actions {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .invoice-preview-actions .cb-btn {
+        flex: 1;
+        min-width: 0;
+        padding: 9px 10px;
+    }
+}

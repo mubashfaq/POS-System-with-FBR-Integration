@@ -169,9 +169,9 @@ class ImportController extends Controller
         }
 
         // ---- Landed cost per piece (Decision A) ----
-        $categoryPool = $import->expenses()->get()
-            ->groupBy('category_id')
-            ->map(fn($g) => $g->sum(fn($e) => (float) $e->amount));
+        $categoryPool = $import->expenses()->get()->groupBy('category_id')->map(fn($g) => $g->sum(fn($e) => (float) $e->amount));
+
+        $categoryCbf = $import->expenses()->get()->groupBy('category_id')->map(fn($g) => $g->sum(fn($e) => (float) $e->cbf_cbm));
 
         $globalExpense = (float) collect(['freight_expense', 'fta_expense', 'fitting_expense', 'co_expense', 'other_expense'])
             ->sum(fn($f) => (float) $import->{$f});
@@ -185,7 +185,7 @@ class ImportController extends Controller
             ];
         }
 
-        $calculatedCosts = $this->calculateLandedCosts($globalExpense, $categoryPool, $costItems);
+        $calculatedCosts = $this->calculateLandedCosts($globalExpense, $categoryPool, $costItems, $categoryCbf);
 
         foreach ($desired as $key => &$line) {
             $line['cost_price'] = $calculatedCosts[$key]['cost_price'];
@@ -206,6 +206,23 @@ class ImportController extends Controller
 
         foreach ($desired as $key => $line) {
             $existing = $existingItems->get($key);
+
+            // Stock check for products with packaging:
+            $product = $line['product'];
+            $variation = $line['variation'];
+            if (!$existing && (!empty($product->default_packing_id) || $product->packingLevels()->exists())) {
+                $otherStock = PurchaseItem::where('product_id', $product->id)
+                    ->when($variation, fn($q) => $q->where('product_variation_id', $variation->id))
+                    ->when($purchase, fn($q) => $q->where('purchase_id', '!=', $purchase->id))
+                    ->where('remaining_qty', '>', 0.0001)
+                    ->exists();
+
+                if ($otherStock || (float) ($product->quantity ?? 0) > 0.0001) {
+                    $label = $product->name . ($variation ? ' – ' . $variation->label : '');
+                    $errors[] = "Product '{$label}' has packaging and already has active stock remaining. You must finish existing stock before adding more stock to this product, or create a new product.";
+                }
+            }
+
             if (!$existing)
                 continue;
 
@@ -426,8 +443,9 @@ class ImportController extends Controller
         $import = Import::with(['products.product', 'products.unit', 'products.qtyUnit', 'expenses.category'])
             ->where('business_id', $businessId)->findOrFail($id);
 
-        $categoryPool = $import->expenses->groupBy('category_id')
-            ->map(fn($g) => $g->sum(fn($e) => (float) $e->amount));
+        $categoryPool = $import->expenses->groupBy('category_id')->map(fn($g) => $g->sum(fn($e) => (float) $e->amount));
+
+        $categoryCbf = $import->expenses->groupBy('category_id')->map(fn($g) => $g->sum(fn($e) => (float) $e->cbf_cbm));
 
         $fixedExpenses = collect(['freight_expense', 'fta_expense', 'fitting_expense', 'co_expense', 'other_expense'])
             ->mapWithKeys(fn($f) => [$f => (float) $import->{$f}]);
@@ -443,12 +461,32 @@ class ImportController extends Controller
             ];
         }
 
-        $calculatedCosts = $this->calculateLandedCosts($globalExpense, $categoryPool, $costItems);
+        $calculatedCosts = $this->calculateLandedCosts($globalExpense, $categoryPool, $costItems, $categoryCbf);
+
+        $totalCbf = (float) $categoryCbf->sum();
+        $categoriesWithProducts = collect($costItems)->pluck('category_id')->filter()
+            ->map(fn($c) => (string) $c)->unique();
+
+        $expenseRows = $import->expenses->map(function ($e) use ($totalCbf, $globalExpense, $categoriesWithProducts) {
+            $share = $totalCbf > 0 ? ((float) $e->cbf_cbm / $totalCbf) : 0;
+
+            return [
+                'category' => $e->category?->name ?? '-',
+                'cbf_cbm' => $e->cbf_cbm,
+                'amount' => $e->amount,
+                'share_percent' => round($share * 100, 2),
+                'allocated' => round($globalExpense * $share, 2),
+                'has_products' => $categoriesWithProducts->contains((string) $e->category_id),
+            ];
+        })->values();
+
+        $allocatedTotal = (float) $expenseRows->where('has_products', true)->sum('allocated');
+        $unallocated = round($globalExpense - $allocatedTotal, 2);
 
         return response()->json([
             'import_no' => $import->import_no,
 
-            'products' => $import->products->map(function ($item) use ($calculatedCosts) {
+            'products' => $import->products->map(function ($item) use ($calculatedCosts, $globalExpense) {
                 $costInfo = $calculatedCosts[$item->id] ?? [
                     'cost_price' => round((float) $item->price_pc, 4),
                     'cat_per_pc' => 0,
@@ -456,6 +494,9 @@ class ImportController extends Controller
                     'cat_total' => 0,
                     'cat_qty' => 0,
                     'global_expense' => 0,
+                    'global_expense_total' => round($globalExpense, 2),
+                    'cat_cbf' => 0,
+                    'total_cbf' => 0,
                     'total_base_qty' => 0,
                 ];
 
@@ -482,17 +523,17 @@ class ImportController extends Controller
                         'global_per_pc' => $costInfo['global_per_pc'],
                         'category_total' => $costInfo['cat_total'],
                         'category_pcs' => $costInfo['cat_qty'],
-                        'global_total' => $costInfo['global_expense'],
+                        'global_total' => $costInfo['global_expense'],              // category share
+                        'global_total_all' => $costInfo['global_expense_total'],
+                        'category_cbf' => $costInfo['cat_cbf'],
+                        'total_cbf' => $costInfo['total_cbf'],
                         'total_pcs' => $costInfo['total_base_qty'],
                     ],
                 ];
             })->values(),
 
-            'expenses' => $import->expenses->map(fn($expense) => [
-                'category' => $expense->category?->name ?? '-',
-                'cbf_cbm' => $expense->cbf_cbm,
-                'amount' => $expense->amount,
-            ])->values(),
+            'expenses' => $expenseRows,
+            'unallocated_expense' => $unallocated,
 
             'fixed_expenses' => [
                 ['label' => 'Freight Expense', 'amount' => $fixedExpenses['freight_expense']],
@@ -519,7 +560,8 @@ class ImportController extends Controller
             ->with(['baseUnit', 'levels.unit'])
             ->where(function ($q) use ($businessId) {
                 $q->where('business_id', $businessId);
-                if (!$businessId) $q->orWhereNull('business_id');
+                if (!$businessId)
+                    $q->orWhereNull('business_id');
             })->get();
         $currencies = Currency::get(['id', 'code', 'name', 'symbol']);
         $nextImportNo = $this->peekNextImportNumber($businessId);
@@ -570,7 +612,8 @@ class ImportController extends Controller
             ->with(['baseUnit', 'levels.unit'])
             ->where(function ($q) use ($businessId) {
                 $q->where('business_id', $businessId);
-                if (!$businessId) $q->orWhereNull('business_id');
+                if (!$businessId)
+                    $q->orWhereNull('business_id');
             })->get();
 
         $import->load('expenses.category', 'products.product', 'products.unit', 'products.qtyUnit', 'products.packing.levels.unit', 'products.variation');
@@ -629,7 +672,7 @@ class ImportController extends Controller
             'import_products.*.packing_id' => ['nullable', 'exists:packings,id'],
             'import_products.*.qty_unit_id' => ['nullable', 'exists:units,id', 'required_with:import_products.*.packing_id'],
             'import_products.*.unit_id' => ['nullable', 'integer'],
-            'import_products.*.pcs_per_carton' => ['nullable', 'numeric', 'min:0.0001', 'required_without:import_products.*.packing_id'],
+            'import_products.*.pcs_per_carton' => ['nullable', 'numeric', 'min:0.0001'],
             'import_products.*.ctn_qty' => ['nullable', 'numeric', 'min:0'],
             'import_products.*.price_pc' => 'nullable|numeric|min:0',
             'import_products.*.sale_price' => 'nullable|numeric|min:0',
@@ -650,27 +693,50 @@ class ImportController extends Controller
                 continue;
             }
 
-            $variationId = $row['product_variation_id'] ?? null;
-            $key = $productId . ':' . ($variationId ?? '0');
+            $key = $productId . ':' . ($row['product_variation_id'] ?? '0');
 
             if (isset($seen[$key])) {
                 $errors[] = "The product/variation combination in row " . ($index + 1)
                     . " is duplicated (same as row " . ($seen[$key] + 1) . ").";
                 continue;
             }
-
             $seen[$key] = $index;
         }
 
-        if (!empty($errors)) {
-            throw ValidationException::withMessages(['import_products' => $errors,]);
+        $catErrors = [];
+        $seenCats = [];
+
+        foreach ($request->input('expenses', []) as $index => $row) {
+            $catId = $row['category_id'] ?? null;
+            if (empty($catId)) {
+                continue;
+            }
+
+            if (isset($seenCats[$catId])) {
+                $catErrors[] = "Category in expense row " . ($index + 1)
+                    . " is duplicated (same as row " . ($seenCats[$catId] + 1) . ").";
+                continue;
+            }
+            $seenCats[$catId] = $index;
+        }
+
+        $messages = [];
+        if ($errors) {
+            $messages['import_products'] = $errors;
+        }
+        if ($catErrors) {
+            $messages['expenses'] = $catErrors;
+        }
+        if ($messages) {
+            throw ValidationException::withMessages($messages);
         }
     }
 
     protected function normalizeImportRows(array $rows, int $businessId): array
     {
         foreach ($rows as $i => $row) {
-            if (empty($row['product_id'])) continue;
+            if (empty($row['product_id']))
+                continue;
             $product = Product::where('business_id', $businessId)->findOrFail($row['product_id']);
             $entered = (float) ($row['ctn_qty'] ?? 0);
 
@@ -678,10 +744,13 @@ class ImportController extends Controller
                 UomConverter::assertPackingMatchesProduct((int) $row['packing_id'], $product);
                 $c = UomConverter::toBase((int) $row['packing_id'], (int) $row['qty_unit_id'], $entered);
                 $rows[$i]['pcs_per_carton'] = $c['factor'];
-                $rows[$i]['total_pcs']      = $c['total_base'];
-                $rows[$i]['unit_id']        = $product->unit_id;
-            } else { // legacy payload
-                $rows[$i]['total_pcs'] = round((float) ($row['pcs_per_carton'] ?? 0) * $entered, 4);
+                $rows[$i]['total_pcs'] = $c['total_base'];
+                $rows[$i]['unit_id'] = $product->unit_id;
+            } else { // no packing: plain quantity, factor 1
+                $factor = (float) ($row['pcs_per_carton'] ?? 0) ?: 1;
+                $rows[$i]['pcs_per_carton'] = $factor;
+                $rows[$i]['total_pcs'] = round($factor * $entered, 4);
+                $rows[$i]['unit_id'] = !empty($row['unit_id']) ? $row['unit_id'] : $product->unit_id;
             }
             $rows[$i]['amount'] = round($rows[$i]['total_pcs'] * (float) ($row['price_pc'] ?? 0), 2);
         }
@@ -691,14 +760,12 @@ class ImportController extends Controller
     /**
      * Compute landed cost per base unit for given items and expenses (Decision A).
      */
-    private function calculateLandedCosts(float $globalExpense, $categoryPool, array $items): array
+    private function calculateLandedCosts(float $globalExpense, $categoryPool, array $items, $categoryCbf = null): array
     {
-        $totalBaseQty = (float) collect($items)->sum('base_qty');
-        $qtyByCategory = collect($items)
-            ->groupBy(fn($i) => (string) ($i['category_id'] ?? ''))
-            ->map(fn($g) => $g->sum('base_qty'));
+        $categoryCbf = collect($categoryCbf ?? []);
+        $totalCbf = (float) $categoryCbf->sum();   // ALL categories entered
 
-        $globalPerPc = $totalBaseQty > 0 ? ($globalExpense / $totalBaseQty) : 0;
+        $qtyByCategory = collect($items)->groupBy(fn($i) => (string) ($i['category_id'] ?? ''))->map(fn($g) => $g->sum('base_qty'));
 
         $results = [];
         foreach ($items as $k => $item) {
@@ -708,14 +775,26 @@ class ImportController extends Controller
             $catPerPc = $catQty > 0 ? ($catTotal / $catQty) : 0;
             $purchasePrice = (float) ($item['purchase_price'] ?? 0);
 
+            // Total expense share of this category (0 if no category / no CBF/CBM)
+            $globalShare = 0.0;
+            if ($catId !== '' && $totalCbf > 0 && $catQty > 0) {
+                $globalShare = $globalExpense * ((float) ($categoryCbf[$catId] ?? 0) / $totalCbf);
+            }
+            $globalPerPc = $catQty > 0 ? ($globalShare / $catQty) : 0;
+
+            $catCbf = (float) ($categoryCbf[$catId] ?? 0);
+
             $results[$k] = [
                 'cost_price' => round($purchasePrice + $catPerPc + $globalPerPc, 4),
                 'cat_per_pc' => round($catPerPc, 4),
                 'global_per_pc' => round($globalPerPc, 4),
                 'cat_total' => round($catTotal, 2),
                 'cat_qty' => round($catQty, 4),
-                'global_expense' => round($globalExpense, 2),
-                'total_base_qty' => round($totalBaseQty, 4),
+                'global_expense' => round($globalShare, 2),          // this category's share
+                'global_expense_total' => round($globalExpense, 2),  // whole total expense
+                'cat_cbf' => round($catCbf, 2),
+                'total_cbf' => round($totalCbf, 2),
+                'total_base_qty' => round($catQty, 4),
             ];
         }
 
@@ -737,20 +816,15 @@ class ImportController extends Controller
     {
         $import->products()->delete();
 
-        $validUnitIds = Unit::pluck('id')->all();
-
         foreach ($rows as $row) {
             if (empty($row['product_id'])) {
                 continue;
             }
             $productId = (int) ($row['product_id'] ?? 0);
-            $unitId = (int) ($row['unit_id'] ?? 0);
+            $unitId = !empty($row['unit_id']) ? (int) $row['unit_id'] : null;
 
-            // Skip rows without a valid packing unit — the user hasn't filled them yet.
-            if (!$unitId || !in_array($unitId, $validUnitIds, true)) {
-                throw ValidationException::withMessages([
-                    'import_products' => "Select a packing unit for the selected product.",
-                ]);
+            if ($unitId && !Unit::whereKey($unitId)->exists()) {
+                $unitId = null;
             }
 
             // Ensure the product belongs to the current business.
@@ -778,7 +852,7 @@ class ImportController extends Controller
                 'product_variation_id' => $row['product_variation_id'] ?? null,
                 'packing_id' => !empty($row['packing_id']) ? (int) $row['packing_id'] : null,
                 'qty_unit_id' => !empty($row['qty_unit_id']) ? (int) $row['qty_unit_id'] : null,
-                'unit_id' => (int) $row['unit_id'],
+                'unit_id' => $unitId,
                 'pcs_per_carton' => $packing,
                 'ctn_qty' => $cartons,
                 'total_pcs' => $totalPieces,
@@ -843,14 +917,15 @@ class ImportController extends Controller
         $businessId = $this->getBusinessId();
         $term = trim((string) $request->input('q', ''));
 
-        $query = Product::where('business_id', $businessId)
-            ->where('status', 1)
-            ->select('id', 'name', 'sku', 'has_variations', 'category_id', 'unit_id', 'default_packing_id');
+        $query = Product::where('business_id', $businessId)->where('status', 1)
+            ->select('id', 'name', 'sku', 'has_variations', 'category_id', 'unit_id', 'default_packing_id')
+            ->with(['packingLevels' => fn($q) => $q->orderBy('level'), 'packingLevels.unit:id,title']);
 
-        if ($term !== '') {
+        if ($request->filled('id')) {
+            $query->where('id', (int) $request->input('id'));
+        } elseif ($term !== '') {
             $query->where(function ($q) use ($term) {
-                $q->where('name', 'like', "%{$term}%")
-                    ->orWhere('sku', 'like', "%{$term}%");
+                $q->where('name', 'like', "%{$term}%")->orWhere('sku', 'like', "%{$term}%");
             });
         }
 
@@ -858,11 +933,8 @@ class ImportController extends Controller
         $products = $query->orderBy('name')->limit(30)->get();
 
         // Load variations ONLY for the products we're returning (not the whole catalogue).
-        $variations = ProductVariation::where('business_id', $businessId)
-            ->whereIn('product_id', $products->pluck('id'))
-            ->with(['values:id,value'])                 // <-- important
-            ->get(['id', 'product_id'])                 // <-- real columns only
-            ->groupBy('product_id');
+        $variations = ProductVariation::where('business_id', $businessId)->whereIn('product_id', $products->pluck('id'))
+            ->with(['values:id,value'])->get(['id', 'product_id'])->groupBy('product_id');
 
         return response()->json([
             'results' => $products->map(fn($p) => [
@@ -872,11 +944,18 @@ class ImportController extends Controller
                 'category_id' => $p->category_id ?? null,
                 'unit_id' => $p->unit_id,
                 'default_packing_id' => $p->default_packing_id,
+                'packing_levels' => $p->packingLevels->map(fn($l) => [
+                    'unit_id' => $l->unit_id,
+                    'unit_name' => $l->unit?->title ?? 'Unit',
+                    'level' => $l->level,
+                    'contains_qty' => (float) $l->contains_qty,
+                    'base_qty' => (float) $l->base_qty,
+                ])->values(),
                 'has_variations' => (bool) $p->has_variations,
                 'variations' => $p->has_variations
                     ? ($variations[$p->id] ?? collect())->map(fn($v) => [
                         'id' => $v->id,
-                        'label' => $v->label,           // accessor -> uses `values`
+                        'label' => $v->label,
                     ])->values()
                     : [],
             ])->values(),

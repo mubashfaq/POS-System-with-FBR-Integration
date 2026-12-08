@@ -1151,7 +1151,7 @@ class OrderController extends Controller
             if ($cart->packing_id) {
                 UomConverter::assertPackingMatchesProduct((int) $cart->packing_id, $product);
                 $entered = (float) $cart->entered_qty;
-                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered);
+                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered, $product->id);
                 $factor = $c['factor'];
                 $qty = $c['total_base'];
                 $packingId = (int) $cart->packing_id;
@@ -1473,9 +1473,11 @@ class OrderController extends Controller
             $furtherTax = $op->further_tax;
             $valueExTax = $lineTotal;
 
+            $customFieldsSuffix = $this->formatCustomFieldsForName($op->custom_fields);
+
             $fbrItems[] = [
                 "hsCode" => $product->hsCode,
-                "productDescription" => $product->name,
+                "productDescription" => $product->name . ($op->variation ? ' - ' . $op->variation->label : '') . $customFieldsSuffix,
                 "rate" => $rateText,
                 "uoM" => $product->uom,
                 "quantity" => number_format((float) $qty, 2, '.', ''),
@@ -1810,58 +1812,45 @@ class OrderController extends Controller
         }
     }
 
-    public function show(string $id)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
-    {
-        //
-    }
     public function invoice($id)
     {
         $businessId = session('business_id');
 
-        $order = Order::with(['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit', 'products.packing', 'business.invoiceSetting',])->findOrFail($id);
+        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
+        $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
+
+        $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
+
+        $order = Order::with($relations)->where('business_id', $businessId)->findOrFail($id);
         $business = Business::findOrFail($businessId);
         $fbrIntegration = FbrTokenService::isIntegrationEnabled();
-        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
 
-        $allFields = BusinessCustomField::where('business_id', $order->business_id)->where('is_active', 1)
-            ->orderBy('sort_order')->get();
+        $order->products->each->setRelation('order', $order);
+        $items = $order->products->where('is_accessory', 0)->values();
+
+        $showPackQty = $packingInfoEnabled && $items->contains(fn($item) => $item->pack_quantity_parts !== null);
+
+        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)->orderBy('sort_order')->get();
 
         // Keep only fields that have a non-empty value in at least one order item
-        $customFields = $allFields->filter(function ($field) use ($order) {
-            return $order->products->contains(function ($item) use ($field) {
+        $customFields = $allFields->filter(function ($field) use ($items) {
+            return $items->contains(function ($item) use ($field) {
                 $val = $item->custom_fields[$field->field_name] ?? null;
                 return $val !== null && $val !== '';
             });
         })->values();
 
-        // 🔑 Resolve template safely
         $templateView = $this->resolveInvoiceTemplateView($invoiceSettings->template ?? null);
 
-        return view($templateView, compact('order', 'business', 'fbrIntegration', 'invoiceSettings', 'customFields'));
+        return view($templateView, compact(
+            'order',
+            'business',
+            'fbrIntegration',
+            'invoiceSettings',
+            'customFields',
+            'items',
+            'showPackQty',
+        ));
     }
 
     /**
@@ -1910,11 +1899,13 @@ class OrderController extends Controller
         $fbrIntegration = FbrTokenService::isIntegrationEnabled();
         $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
 
-        $orders = Order::with(['customer', 'products.product', 'products.variation',])->whereIn('id', $ids)
-            ->where('business_id', $businessId)->orderBy('id', 'desc')->get();
+        $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
 
-        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)
-            ->orderBy('sort_order')->get();
+        $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
+
+        $orders = Order::with($relations)->whereIn('id', $ids)->where('business_id', $businessId)->orderBy('id', 'desc')->get();
+
+        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)->orderBy('sort_order')->get();
 
         // ---- Helper: reliably embed any local image as base64 ----
         $fileToBase64 = function (?string $absolutePath): ?string {
@@ -1948,10 +1939,16 @@ class OrderController extends Controller
         $imcLogoBase64 = (!empty($invoiceSettings->imc_logo) && $invoiceSettings->imc_logo == 1)
             ? $fileToBase64(public_path('assets/images/imc.jpeg')) : null;
 
-        $invoices = $orders->map(function ($order) use ($allFields, $fbrIntegration, $business, $pralImage, $posImage, $digitalImage) {
 
-            $customFields = $allFields->filter(function ($field) use ($order) {
-                return $order->products->contains(function ($item) use ($field) {
+
+        $invoices = $orders->map(function ($order) use ($allFields, $fbrIntegration, $business, $pralImage, $posImage, $digitalImage, $packingInfoEnabled) {
+
+            // Prevent lazy-loading `order` (and its customer) per item inside accessors
+            $order->products->each->setRelation('order', $order);
+            $items = $order->products->where('is_accessory', 0)->values();
+
+            $customFields = $allFields->filter(function ($field) use ($items) {
+                return $items->contains(function ($item) use ($field) {
                     $val = $item->custom_fields[$field->field_name] ?? null;
                     return $val !== null && $val !== '';
                 });
@@ -1959,19 +1956,20 @@ class OrderController extends Controller
 
             $qrCode = null;
             if ($fbrIntegration == 'enabled' && $order->order_stage !== 'draft' && filled($order->fbr_invoice_no)) {
-                $qrCode = base64_encode(
-                    QrCode::format('svg')->size(60)->generate($order->fbr_invoice_no)
-                );
+                $qrCode = base64_encode(QrCode::format('svg')->size(60)->generate($order->fbr_invoice_no));
             }
 
-            // Pick the right icon for this order, same logic as the single invoice view
             $fbrImage = $business->business_type == 'pral' ? $pralImage : ($order->type == 'pos_invoice' ? $posImage : $digitalImage);
+
+            $showPackQty = $packingInfoEnabled && $items->contains(fn($item) => $item->pack_quantity_parts !== null);
 
             return [
                 'order' => $order,
+                'items' => $items,
                 'customFields' => $customFields,
                 'qrCode' => $qrCode,
                 'fbrImage' => $fbrImage,
+                'showPackQty' => $showPackQty,
             ];
         });
 
@@ -1982,8 +1980,7 @@ class OrderController extends Controller
             'invoiceSettings',
             'logoBase64',
             'imcLogoBase64'
-        ))->setPaper('a4', 'portrait')
-            ->setOptions(['isRemoteEnabled' => true, 'isHtml5ParserEnabled' => true]);
+        ))->setPaper('a4', 'portrait')->setOptions(['isRemoteEnabled' => true, 'isHtml5ParserEnabled' => true]);
 
         return $pdf->download('Invoices - ' . readConfig('site_name') . '.pdf');
     }
@@ -2124,19 +2121,39 @@ class OrderController extends Controller
     {
         $businessId = session('business_id');
 
-        $order = Order::with([
-            'customer',
-            'products.product.unit',
-            'products.variation',
-            'products.qtyUnit',
-            'products.packing',
-            'business.invoiceSetting'
-        ])->findOrFail($id);
+        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
+        $packingInfoEnabled = ($invoiceSettings?->packing_info ?? 0) == 1;
+
+        $relations = ['customer', 'products.product.unit', 'products.variation', 'products.qtyUnit'];
+
+        $order = Order::with($relations)->where('business_id', $businessId)->findOrFail($id);
         $business = Business::findOrFail($businessId);
         $fbrIntegration = FbrTokenService::isIntegrationEnabled();
-        $invoiceSettings = InvoiceSetting::where('business_id', $businessId)->first();
 
-        return view('backend.orders.customer-tax-invoice.print-invoice', compact('order', 'business', 'fbrIntegration', 'invoiceSettings'));
+        $order->products->each->setRelation('order', $order);
+        $items = $order->products->where('is_accessory', 0)->values();
+
+        $allFields = BusinessCustomField::where('business_id', $businessId)->where('is_active', 1)->orderBy('sort_order')->get();
+
+        // Keep only fields that have a non-empty value in at least one order item
+        $customFields = $allFields->filter(function ($field) use ($items) {
+            return $items->contains(function ($item) use ($field) {
+                $val = $item->custom_fields[$field->field_name] ?? null;
+                return $val !== null && $val !== '';
+            });
+        })->values();
+
+        $showPackQty = $packingInfoEnabled && $items->contains(fn($item) => $item->pack_quantity_parts !== null);
+
+        return view('backend.orders.customer-tax-invoice.print-invoice', compact(
+            'order',
+            'business',
+            'fbrIntegration',
+            'invoiceSettings',
+            'customFields',
+            'items',
+            'showPackQty',
+        ));
     }
 
     public function collection(Request $request, $id)
@@ -2326,11 +2343,20 @@ class OrderController extends Controller
             return '';
         }
 
+        // Internal keys that shouldn't appear in the display name
+        $skipKeys = ['batch_allocations'];
+
         $parts = [];
         foreach ($customFields as $key => $value) {
-            if ($value === null || $value === '') {
+            if (in_array($key, $skipKeys, true)) {
                 continue;
             }
+
+            // Safety net: skip arrays/objects so this never breaks again
+            if (!is_scalar($value) || $value === '') {
+                continue;
+            }
+
             $parts[] = ucfirst($key) . ': ' . $value;
         }
 
@@ -2409,7 +2435,7 @@ class OrderController extends Controller
             $factor = 1.0;
             if ($cart->packing_id) {
                 $entered = (float) $cart->entered_qty;
-                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered);
+                $c = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered, $product->id);
                 $factor = $c['factor'];
                 $qty = $c['total_base'];
                 $unitPrice = $cart->entered_unit_price

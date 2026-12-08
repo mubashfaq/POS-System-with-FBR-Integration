@@ -9,7 +9,7 @@ use App\Models\Packing;
 use App\Models\PackingLevel;
 use App\Models\PosCart;
 use App\Models\Product;
-use App\Models\ProductUnitPrice;
+use App\Models\ProductPackingLevel;
 use App\Models\ProductVariation;
 use App\Models\Unit;
 use App\Services\PackingCalculator;
@@ -81,21 +81,7 @@ class PackingController extends Controller
             'is_active' => 'nullable|boolean',
             'levels' => 'required|array|min:1|max:3',
             'levels.*.unit_id' => 'required|exists:units,id|distinct',
-            'levels.*.contains_qty' => 'nullable|numeric|gt:0',
         ]);
-
-        $validator->after(function ($v) use ($request) {
-            $levels = $request->input('levels', []);
-            $count = count($levels);
-            if ($count > 0) {
-                // Every level except the last needs contains_qty
-                for ($i = 0; $i < $count - 1; $i++) {
-                    if (empty($levels[$i]['contains_qty']) || (float) $levels[$i]['contains_qty'] <= 0) {
-                        $v->errors()->add("levels.{$i}.contains_qty", "Contains quantity is required for level " . ($i + 1));
-                    }
-                }
-            }
-        });
 
         if ($validator->fails()) {
             return redirect()->back()->withErrors($validator)->withInput();
@@ -110,26 +96,23 @@ class PackingController extends Controller
         }
         unset($item);
 
-        $calculatedLevels = PackingCalculator::withBaseQty($rawLevels);
-        $lastLevel = end($calculatedLevels);
+        $lastLevel = end($rawLevels);
         $baseUnitId = $lastLevel['unit_id'];
 
-        DB::transaction(function () use ($request, $businessId, $baseUnitId, $calculatedLevels) {
+        DB::transaction(function () use ($request, $businessId, $baseUnitId, $rawLevels) {
             $packing = Packing::create([
                 'business_id' => $businessId,
                 'name' => $request->name,
                 'base_unit_id' => $baseUnitId,
-                'levels_count' => count($calculatedLevels),
+                'levels_count' => count($rawLevels),
                 'is_active' => $request->has('is_active') ? (bool) $request->is_active : true,
             ]);
 
-            foreach ($calculatedLevels as $lvl) {
+            foreach ($rawLevels as $lvl) {
                 PackingLevel::create([
                     'packing_id' => $packing->id,
                     'level' => $lvl['level'],
                     'unit_id' => $lvl['unit_id'],
-                    'contains_qty' => $lvl['contains_qty'],
-                    'base_qty' => $lvl['base_qty'],
                 ]);
             }
         });
@@ -180,20 +163,7 @@ class PackingController extends Controller
             'is_active' => 'nullable|boolean',
             'levels' => 'required|array|min:1|max:3',
             'levels.*.unit_id' => 'required|exists:units,id|distinct',
-            'levels.*.contains_qty' => 'nullable|numeric|gt:0',
         ]);
-
-        $validator->after(function ($v) use ($request) {
-            $levels = $request->input('levels', []);
-            $count = count($levels);
-            if ($count > 0) {
-                for ($i = 0; $i < $count - 1; $i++) {
-                    if (empty($levels[$i]['contains_qty']) || (float) $levels[$i]['contains_qty'] <= 0) {
-                        $v->errors()->add("levels.{$i}.contains_qty", "Contains quantity is required for level " . ($i + 1));
-                    }
-                }
-            }
-        });
 
         if ($validator->fails()) {
             return redirect()->back()->withErrors($validator)->withInput();
@@ -205,27 +175,24 @@ class PackingController extends Controller
         }
         unset($item);
 
-        $calculatedLevels = PackingCalculator::withBaseQty($rawLevels);
-        $lastLevel = end($calculatedLevels);
+        $lastLevel = end($rawLevels);
         $baseUnitId = $lastLevel['unit_id'];
 
-        DB::transaction(function () use ($packing, $request, $baseUnitId, $calculatedLevels) {
+        DB::transaction(function () use ($packing, $request, $baseUnitId, $rawLevels) {
             $packing->update([
                 'name' => $request->name,
                 'base_unit_id' => $baseUnitId,
-                'levels_count' => count($calculatedLevels),
+                'levels_count' => count($rawLevels),
                 'is_active' => $request->has('is_active') ? (bool) $request->is_active : false,
             ]);
 
             $packing->levels()->delete();
 
-            foreach ($calculatedLevels as $lvl) {
+            foreach ($rawLevels as $lvl) {
                 PackingLevel::create([
                     'packing_id' => $packing->id,
                     'level' => $lvl['level'],
                     'unit_id' => $lvl['unit_id'],
-                    'contains_qty' => $lvl['contains_qty'],
-                    'base_qty' => $lvl['base_qty'],
                 ]);
             }
         });
@@ -262,33 +229,32 @@ class PackingController extends Controller
         $productId = $request->query('product_id');
         $variationId = $request->query('variation_id');
 
-        $product = $productId ? Product::find($productId) : null;
+        $product = $productId ? Product::with('packingLevels')->find($productId) : null;
         $variation = $variationId ? ProductVariation::find($variationId) : null;
 
         $baseUnitPrice = null;
         if ($product) {
-            $baseUnitPrice = $variation && $variation->price > 0 ? (float) $variation->price : (float) $product->discounted_price;
+            $baseUnitPrice = $variation && $variation->price > 0 ? (float) $variation->price : (float) ($product->discounted_price > 0 ? $product->discounted_price : $product->price);
         }
 
-        $result = $packing->levels->map(function ($lvl) use ($product, $baseUnitPrice) {
+        $productLevels = $product ? $product->packingLevels->keyBy('unit_id') : collect();
+
+        $result = $packing->levels->sortBy('level')->values()->map(function ($lvl) use ($product, $baseUnitPrice, $productLevels) {
+            $prodLvl = $productLevels->get($lvl->unit_id);
+            $containsQty = $prodLvl ? (float) $prodLvl->contains_qty : null;
+            $baseQty = $prodLvl ? (float) $prodLvl->base_qty : null;
+
             $data = [
                 'unit_id' => $lvl->unit_id,
                 'name' => $lvl->unit?->title ?? '',
                 'short_name' => $lvl->unit?->short_name ?? '',
                 'level' => $lvl->level,
-                'contains_qty' => (float) $lvl->contains_qty,
-                'base_qty' => (float) $lvl->base_qty,
+                'contains_qty' => $containsQty,
+                'base_qty' => $baseQty,
             ];
 
-            if ($product !== null) {
-                // Check product_unit_prices first
-                $unitPriceRow = ProductUnitPrice::where('product_id', $product->id)->where('unit_id', $lvl->unit_id)->first();
-
-                if ($unitPriceRow) {
-                    $data['suggested_price'] = (float) $unitPriceRow->sale_price;
-                } else {
-                    $data['suggested_price'] = round((float) $baseUnitPrice * (float) $lvl->base_qty, 4);
-                }
+            if ($product !== null && $baseQty !== null && $baseUnitPrice !== null) {
+                $data['suggested_price'] = round((float) $baseUnitPrice * (float) $baseQty, 4);
             }
 
             return $data;

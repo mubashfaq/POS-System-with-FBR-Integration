@@ -35,6 +35,7 @@ class Business extends Model
     {
         return $this->hasOne(Subscription::class)
                     ->where('status', 'active')
+                    ->where('current_period_end', '>', now())
                     ->with('plan')
                     ->latestOfMany();
     }

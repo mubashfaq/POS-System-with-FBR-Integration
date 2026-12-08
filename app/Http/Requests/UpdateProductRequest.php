@@ -17,6 +17,19 @@ class UpdateProductRequest extends FormRequest
     }
 
     /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->filled('default_packing_id')) {
+            $packing = \App\Models\Packing::find($this->input('default_packing_id'));
+            if ($packing && $packing->base_unit_id) {
+                $this->merge(['unit_id' => $packing->base_unit_id]);
+            }
+        }
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      *
      * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
@@ -48,9 +61,9 @@ class UpdateProductRequest extends FormRequest
             'brand_id' => 'nullable|exists:brands,id',
             'unit_id' => 'nullable|exists:units,id',
             'default_packing_id' => 'nullable|exists:packings,id',
-            'unit_prices' => 'nullable|array',
-            'unit_prices.*.unit_id' => 'required_with:unit_prices|exists:units,id',
-            'unit_prices.*.sale_price' => 'nullable|numeric|min:0',
+            'packing_levels' => 'nullable|array',
+            'packing_levels.*.unit_id' => 'required_with:packing_levels|exists:units,id',
+            'packing_levels.*.contains_qty' => 'nullable|numeric|gt:0',
             'price' => 'nullable|numeric|min:0',
             'discount' => 'nullable|numeric|min:0|required_with:discount_type',
             'discount_type' => 'nullable|required_with:discount',
@@ -95,16 +108,10 @@ class UpdateProductRequest extends FormRequest
     {
         $validator->after(function ($v) {
             $packingId = $this->input('default_packing_id');
-            $unitId = $this->input('unit_id');
-
             if ($packingId) {
-                if (!$unitId) {
-                    $v->errors()->add('unit_id', 'Base Unit is required when selecting a Default Packing.');
-                    return;
-                }
                 $packing = \App\Models\Packing::find($packingId);
-                if ($packing && (int) $packing->base_unit_id !== (int) $unitId) {
-                    $v->errors()->add('default_packing_id', 'Default Packing base unit must match the selected product unit.');
+                if (!$packing) {
+                    $v->errors()->add('default_packing_id', 'Selected packing does not exist.');
                 }
             }
         });

@@ -36,6 +36,7 @@
                 ->toArray()
             : [],
     );
+    $existingRows = array_values($existingRows);
 @endphp
 <link rel="stylesheet" href="{{ asset('css/import.css') }}">
 <form action="{{ $isEdit ? route('backend.admin.imports.update', $model->id) : route('backend.admin.imports.store') }}"
@@ -230,14 +231,40 @@
                     <div id="expense-rows">
 
                         @php
-                            $existingExpenses =
-                                isset($import) && $import->expenses->count() ? $import->expenses : collect([null]); // fallback to one blank row
+                            $blankExpense = ['category_id' => '', 'cbf_cbm' => '', 'amount' => ''];
+                            $oldExpenses = old('expenses');
+
+                            if (is_array($oldExpenses) && count($oldExpenses)) {
+                                // Validation failed: restore what the user typed
+                                $existingExpenses = collect($oldExpenses)
+                                    ->map(
+                                        fn($e) => [
+                                            'category_id' => $e['category_id'] ?? '',
+                                            'cbf_cbm' => $e['cbf_cbm'] ?? '',
+                                            'amount' => $e['amount'] ?? '',
+                                        ],
+                                    )
+                                    ->values();
+                            } elseif (isset($import) && $import->expenses->count()) {
+                                $existingExpenses = $import->expenses
+                                    ->map(
+                                        fn($e) => [
+                                            'category_id' => $e->category_id,
+                                            'cbf_cbm' => $e->cbf_cbm,
+                                            'amount' => $e->amount,
+                                        ],
+                                    )
+                                    ->values();
+                            } else {
+                                $existingExpenses = collect([$blankExpense]);
+                            }
+
+                            $categoryNames = $categories->pluck('name', 'id');
                         @endphp
 
                         @foreach ($existingExpenses as $i => $expense)
                             <div class="row expense-row mb-2 align-items-end">
 
-                                {{-- Category --}}
                                 <div class="col-md-3">
                                     <label>Category</label>
                                     <select name="expenses[{{ $i }}][category_id]"
@@ -245,32 +272,29 @@
                                         <option value="">Select Category</option>
                                         @foreach ($categories as $category)
                                             <option value="{{ $category->id }}" data-name="{{ $category->name }}"
-                                                {{ ($expense->category_id ?? '') == $category->id ? 'selected' : '' }}>
+                                                {{ (string) $expense['category_id'] === (string) $category->id ? 'selected' : '' }}>
                                                 {{ $category->name }}
                                             </option>
                                         @endforeach
                                     </select>
                                 </div>
 
-                                {{-- CBF/CBM (dynamic label) --}}
                                 <div class="col-md-3">
                                     <label class="cbf-label">
-                                        {{ $expense && $expense->category ? $expense->category->name . ' CBF/CBM' : 'CBF/CBM' }}
+                                        {{ !empty($expense['category_id']) && isset($categoryNames[$expense['category_id']]) ? $categoryNames[$expense['category_id']] . ' CBF/CBM' : 'CBF/CBM' }}
                                     </label>
                                     <input type="number" step="0.01"
                                         name="expenses[{{ $i }}][cbf_cbm]" class="form-control cbf-input"
-                                        placeholder="0.00" value="{{ $expense->cbf_cbm ?? '' }}">
+                                        placeholder="0.00" value="{{ $expense['cbf_cbm'] }}">
                                 </div>
 
-                                {{-- Category Expense --}}
                                 <div class="col-md-3">
                                     <label>Category Expense</label>
                                     <input type="number" step="0.01"
                                         name="expenses[{{ $i }}][amount]" class="form-control"
-                                        placeholder="0.00" value="{{ $expense->amount ?? '' }}">
+                                        placeholder="0.00" value="{{ $expense['amount'] }}">
                                 </div>
 
-                                {{-- Add + Remove --}}
                                 <div class="col-md-3 d-flex">
                                     <button type="button" class="btn btn-outline-primary add-expense mr-1"
                                         title="Add another row">
@@ -281,7 +305,6 @@
                                         <i class="fas fa-trash"></i>
                                     </button>
                                 </div>
-
                             </div>
                         @endforeach
 
@@ -402,8 +425,7 @@
                                     <th style="min-width:200px;">Name</th>
                                     <th>Category</th>
                                     <th style="min-width:140px;">Variation</th>
-                                    <th style="min-width:140px;">Packing</th>
-                                    <th style="min-width:160px;">Packing Summary</th>
+                                    <th style="min-width:200px;">Packing</th>
                                     <th style="min-width:100px;">Qty</th>
                                     <th style="min-width:120px;">Unit</th>
                                     <th>Total Base</th>
@@ -413,8 +435,8 @@
                                         Cost / Base <i class="fas fa-info-circle text-muted"
                                             style="font-size:11px;"></i>
                                     </th>
+                                    <th style="min-width:80px;">Sale Profit %</th>
                                     <th style="min-width:110px;">Sale Price</th>
-                                    <th style="min-width:80px;">%</th>
                                     <th>Amount</th>
                                     <th>Action</th>
                                 </tr>
@@ -422,7 +444,7 @@
                             <tbody id="importProductRows"></tbody>
                             <tfoot>
                                 <tr>
-                                    <th colspan="14" class="text-right">Total Amount</th>
+                                    <th colspan="13" class="text-right">Total Amount</th>
                                     <th id="importProductsTotal">0.00</th>
                                     <th></th>
                                 </tr>
@@ -521,13 +543,11 @@
         const expenseRows = document.getElementById('expense-rows');
         const categories = @json($categories);
 
-        // Build category options HTML
         let categoryOptions = '<option value="">Select Category</option>';
         categories.forEach(function(cat) {
             categoryOptions += `<option value="${cat.id}" data-name="${cat.name}">${cat.name}</option>`;
         });
 
-        // -------- Build a new row HTML --------
         function buildRow(index) {
             return `
                 <div class="row expense-row mb-2 align-items-end">
@@ -537,21 +557,14 @@
                             ${categoryOptions}
                         </select>
                     </div>
-
                     <div class="col-md-3">
                         <label class="cbf-label">CBF/CBM</label>
-                        <input type="number" step="0.01"
-                            name="expenses[${index}][cbf_cbm]"
-                            class="form-control cbf-input" placeholder="0.00">
+                        <input type="number" step="0.01" name="expenses[${index}][cbf_cbm]" class="form-control cbf-input" placeholder="0.00">
                     </div>
-
                     <div class="col-md-3">
                         <label>Category Expense</label>
-                        <input type="number" step="0.01"
-                            name="expenses[${index}][amount]"
-                            class="form-control" placeholder="0.00">
+                        <input type="number" step="0.01" name="expenses[${index}][amount]" class="form-control" placeholder="0.00">
                     </div>
-
                     <div class="col-md-3 d-flex">
                         <button type="button" class="btn btn-outline-primary add-expense mr-1" title="Add another row">
                             <i class="fas fa-plus"></i>
@@ -564,23 +577,31 @@
             `;
         }
 
-        // -------- Add a new row --------
+        // Disable categories already selected in other rows
+        function refreshCategoryOptions() {
+            const selects = [...expenseRows.querySelectorAll('.expense-category')];
+            const chosen = selects.map(s => s.value).filter(Boolean);
+
+            selects.forEach(select => {
+                [...select.options].forEach(opt => {
+                    if (!opt.value) return;
+                    opt.disabled = chosen.includes(opt.value) && select.value !== opt.value;
+                });
+            });
+        }
+
         function addRow() {
             const index = expenseRows.querySelectorAll('.expense-row').length;
             expenseRows.insertAdjacentHTML('beforeend', buildRow(index));
+            refreshCategoryOptions();
         }
 
-        // -------- Event: Add / Remove / Category Change (delegated) --------
         expenseRows.addEventListener('click', function(e) {
-
-            // Add
-            const addBtn = e.target.closest('.add-expense');
-            if (addBtn) {
+            if (e.target.closest('.add-expense')) {
                 addRow();
                 return;
             }
 
-            // Remove
             const removeBtn = e.target.closest('.remove-expense');
             if (removeBtn) {
                 const row = removeBtn.closest('.expense-row');
@@ -589,48 +610,45 @@
                     row.remove();
                     reindexExpenseRows();
                 } else {
-                    // Reset the last row instead of removing
                     row.querySelector('.expense-category').value = '';
                     row.querySelector('.cbf-input').value = '';
                     row.querySelector('input[name*="[amount]"]').value = '';
                     updateCbfLabel(row);
                 }
+                refreshCategoryOptions();
+                // let recalcCosts pick up the change
+                expenseRows.dispatchEvent(new Event('change', {
+                    bubbles: true
+                }));
             }
         });
 
-        // Change category → update CBF/CBM label
         expenseRows.addEventListener('change', function(e) {
             if (e.target.classList.contains('expense-category')) {
                 updateCbfLabel(e.target.closest('.expense-row'));
+                refreshCategoryOptions();
             }
         });
 
-        // -------- Update CBF/CBM label based on selected category --------
         function updateCbfLabel(row) {
             const select = row.querySelector('.expense-category');
             const label = row.querySelector('.cbf-label');
             const selectedName = select.options[select.selectedIndex]?.dataset.name || '';
-
-            label.textContent = selectedName ?
-                selectedName + ' CBF/CBM' :
-                'CBF/CBM';
+            label.textContent = selectedName ? selectedName + ' CBF/CBM' : 'CBF/CBM';
         }
 
-        // -------- Re-index names after removal --------
         function reindexExpenseRows() {
-            const rows = expenseRows.querySelectorAll('.expense-row');
-
-            rows.forEach(function(row, i) {
+            expenseRows.querySelectorAll('.expense-row').forEach(function(row, i) {
                 const cat = row.querySelector('.expense-category');
                 const cbf = row.querySelector('.cbf-input');
                 const amt = row.querySelector('input[name*="[amount]"]');
-
                 if (cat) cat.name = `expenses[${i}][category_id]`;
                 if (cbf) cbf.name = `expenses[${i}][cbf_cbm]`;
                 if (amt) amt.name = `expenses[${i}][amount]`;
             });
         }
 
+        refreshCategoryOptions(); // edit mode: existing rows
     });
 
 
@@ -644,7 +662,6 @@
         const rowsContainer = document.getElementById('importProductRows');
 
         const units = @json($units->map(fn($u) => ['id' => $u->id, 'name' => $u->title])->values());
-        const packings = @json($packings ?? []);
         const categoriesById = @json($categories->mapWithKeys(fn($c) => [$c->id => $c->name]));
 
         const existingRows = @json($existingRows);
@@ -783,10 +800,7 @@
                 // Keep the dropdown within the viewport.
                 const spaceBelow = window.innerHeight - rect.bottom - 12;
 
-                results.style.maxHeight = `${Math.max(
-                    80,
-                    Math.min(320, spaceBelow)
-                )}px`;
+                results.style.maxHeight = `${Math.max(80, Math.min(320, spaceBelow))}px`;
 
                 results.style.overflowY = 'auto';
                 results.style.overflowX = 'hidden';
@@ -906,7 +920,7 @@
 
             // If edit-mode, resolve the initial product via API so variations render.
             if (initial.product_id) {
-                fetch(`${SEARCH_URL}?q=${encodeURIComponent(initial._name ?? '')}`, {
+                fetch(`${SEARCH_URL}?id=${encodeURIComponent(initial.product_id)}`, {
                         headers: {
                             'Accept': 'application/json'
                         },
@@ -916,6 +930,11 @@
                         const p = (data.results || []).find(x => String(x.id) === String(initial
                             .product_id));
                         if (p) {
+                            // Fill the name when it was not provided (after a validation error)
+                            if (!input.value) {
+                                input.value = p.name + (p.sku ? ' — ' + p.sku : '');
+                                wrapper.classList.add('has-value');
+                            }
                             wrapper.dispatchEvent(new CustomEvent('product:selected', {
                                 bubbles: true,
                                 detail: {
@@ -962,30 +981,6 @@
             variationSelect.innerHTML = '<option value="">—</option>';
             variationSelect.disabled = true;
 
-            // Packing dropdown
-            const packingSelect = document.createElement('select');
-            packingSelect.className = 'form-control form-control-sm packing-select';
-            packingSelect.name = `import_products[${index}][packing_id]`;
-            packingSelect.innerHTML = '<option value="">Select Packing</option>';
-            packings.forEach(p => {
-                const opt = document.createElement('option');
-                opt.value = p.id;
-                opt.textContent = p.name;
-                opt.dataset.baseUnit = p.base_unit_id;
-                opt.dataset.summary = p.summary || p.name;
-                if (String(p.id) === String(data.packing_id ?? '')) {
-                    opt.selected = true;
-                }
-                packingSelect.appendChild(opt);
-            });
-
-            // Summary display (read-only)
-            const summaryDisplay = document.createElement('input');
-            summaryDisplay.type = 'text';
-            summaryDisplay.className = 'form-control form-control-sm packing-summary';
-            summaryDisplay.readOnly = true;
-            summaryDisplay.placeholder = '—';
-
             // Qty Unit dropdown (AJAX/dynamic from packing levels)
             const qtyUnitSelect = document.createElement('select');
             qtyUnitSelect.className = 'form-control form-control-sm qty-unit-select';
@@ -1004,36 +999,39 @@
             unitHidden.value = data.unit_id ?? '';
 
             // Qty input (ctn_qty)
-            const cartonInput = createInput(index, 'number', 'ctn_qty', data.ctn_qty ?? 0, '0.0001');
+            const cartonInput = createInput(index, 'number', 'ctn_qty', data.ctn_qty ?? 0, 'any');
             cartonInput.min = '0';
             cartonInput.classList.add('carton-qty');
 
-            // Total Base input with unit in border
-            const totalWrapper = document.createElement('fieldset');
-            totalWrapper.className = 'total-base-fieldset';
+            const unitLegends = [];
 
-            const baseUnitLabel = document.createElement('legend');
-            baseUnitLabel.className = 'total-base-legend';
-            baseUnitLabel.textContent = '—';
+            function wrapWithUnit(input) {
+                const fs = document.createElement('fieldset');
+                fs.className = 'total-base-fieldset';
+                const lg = document.createElement('legend');
+                lg.className = 'total-base-legend';
+                lg.textContent = '—';
+                unitLegends.push(lg);
+                fs.append(lg, input);
+                return fs;
+            }
 
             function updateBaseUnitLabel(unitId) {
                 const unit = units.find(u => String(u.id) === String(unitId));
-
-                baseUnitLabel.textContent = unit ? unit.name : '—';
+                unitLegends.forEach(l => l.textContent = unit ? unit.name : '—');
             }
 
-            updateBaseUnitLabel(data.unit_id);
-
-            const totalInput = createInput(index, 'number', 'total_pcs', data.total_pcs ?? 0, '0.0001');
+            const totalInput = createInput(index, 'number', 'total_pcs', data.total_pcs ?? 0, 'any');
             totalInput.readOnly = true;
             totalInput.classList.add('total-pcs');
+            const totalWrapper = wrapWithUnit(totalInput);
 
-            totalWrapper.append(baseUnitLabel, totalInput);
-
-            // Price per base unit (price_pc)
-            const pricePcInput = createInput(index, 'number', 'price_pc', data.price_pc ?? 0, '0.0001');
+            const pricePcInput = createInput(index, 'number', 'price_pc', data.price_pc ?? 0, 'any');
             pricePcInput.min = '0';
             pricePcInput.classList.add('price-pc');
+            const priceWrapper = wrapWithUnit(pricePcInput);
+
+            updateBaseUnitLabel(data.unit_id);
 
             const costPcInput = createInput(index, 'number', 'cost_pc', 0, '0.0001');
             costPcInput.removeAttribute('name'); // display only
@@ -1046,7 +1044,7 @@
             categoryDisplay.readOnly = true;
             categoryDisplay.placeholder = '—';
 
-            const salePriceInput = createInput(index, 'number', 'sale_price', data.sale_price ?? 0, '0.0001');
+            const salePriceInput = createInput(index, 'number', 'sale_price', data.sale_price ?? 0, 'any');
             salePriceInput.min = '0';
             salePriceInput.classList.add('sale-price');
 
@@ -1057,71 +1055,49 @@
             amountInput.readOnly = true;
             amountInput.classList.add('product-amount');
 
-            function populateLevels(packingId, targetUnitId = null) {
-                if (!packingId) {
-                    summaryDisplay.value = '—';
-                    qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
-                    pcsInput.value = 1;
-                    calculateRow(row);
-                    updateBaseUnitLabel(unitHidden.value);
-                    return;
-                }
-                const selOpt = packingSelect.options[packingSelect.selectedIndex];
-                summaryDisplay.value = selOpt?.dataset?.summary || '—';
-                if (selOpt?.dataset?.baseUnit) {
-                    unitHidden.value = selOpt.dataset.baseUnit;
-                    updateBaseUnitLabel(selOpt.dataset.baseUnit);
-                }
+            // Packing (read-only, comes from the selected product)
+            const packingHidden = document.createElement('input');
+            packingHidden.type = 'hidden';
+            packingHidden.className = 'packing-id';
+            packingHidden.name = `import_products[${index}][packing_id]`;
+            packingHidden.value = data.packing_id ?? '';
 
-                const pObj = packings.find(p => String(p.id) === String(packingId));
-                if (pObj && pObj.levels && pObj.levels.length) {
-                    qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
-                    pObj.levels.forEach(lvl => {
-                        const opt = document.createElement('option');
-                        opt.value = lvl.unit_id;
-                        opt.textContent = (lvl.unit ? lvl.unit.title : 'Unit') + ' (' + lvl.base_qty +
-                            ')';
-                        opt.dataset.factor = lvl.base_qty;
-                        if (targetUnitId && String(lvl.unit_id) === String(targetUnitId)) {
-                            opt.selected = true;
-                        }
-                        qtyUnitSelect.appendChild(opt);
-                    });
-                    if (!targetUnitId && qtyUnitSelect.options.length > 1) {
-                        qtyUnitSelect.selectedIndex = 1;
-                    }
-                    const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
-                    pcsInput.value = activeOpt?.dataset?.factor || 1;
-                    calculateRow(row);
-                } else {
-                    fetch(`/admin/packings/${packingId}/levels`)
-                        .then(r => r.json())
-                        .then(res => {
-                            qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
-                            (res.levels || []).forEach(lvl => {
-                                const opt = document.createElement('option');
-                                opt.value = lvl.unit_id;
-                                opt.textContent = lvl.name + ' (' + lvl.base_qty + ')';
-                                opt.dataset.factor = lvl.base_qty;
-                                if (targetUnitId && String(lvl.unit_id) === String(targetUnitId)) {
-                                    opt.selected = true;
-                                }
-                                qtyUnitSelect.appendChild(opt);
-                            });
-                            if (!targetUnitId && qtyUnitSelect.options.length > 1) {
-                                qtyUnitSelect.selectedIndex = 1;
-                            }
-                            const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
-                            pcsInput.value = activeOpt?.dataset?.factor || 1;
-                            calculateRow(row);
-                        })
-                        .catch(() => {});
-                }
+            const packingDisplay = document.createElement('input');
+            packingDisplay.type = 'text';
+            packingDisplay.className = 'form-control form-control-sm packing-summary';
+            packingDisplay.readOnly = true;
+            packingDisplay.placeholder = '—';
+
+            // Edit mode: saved qty unit, used once when the product's levels load
+            let pendingQtyUnitId = data.qty_unit_id ?? null;
+
+            function buildPackingSummary(levels) {
+                if (!levels || !levels.length) return '—';
+                const sorted = [...levels].sort((a, b) => a.level - b.level);
+                return sorted.map((l, i) =>
+                    i < sorted.length - 1 ? `${l.unit_name} (${Number(l.contains_qty)})` : l.unit_name
+                ).join(' > ');
             }
 
-            packingSelect.addEventListener('change', () => {
-                populateLevels(packingSelect.value);
-            });
+            function populateLevels(levels, targetUnitId = null) {
+                qtyUnitSelect.innerHTML = '<option value="">Select Unit</option>';
+
+                [...levels].sort((a, b) => a.level - b.level).forEach(lvl => {
+                    const opt = document.createElement('option');
+                    opt.value = lvl.unit_id;
+                    opt.textContent = `${lvl.unit_name} (${Number(lvl.base_qty)})`;
+                    opt.dataset.factor = lvl.base_qty;
+                    if (targetUnitId && String(lvl.unit_id) === String(targetUnitId)) opt.selected =
+                        true;
+                    qtyUnitSelect.appendChild(opt);
+                });
+
+                if (!targetUnitId && qtyUnitSelect.options.length > 1) qtyUnitSelect.selectedIndex = 1;
+
+                const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
+                pcsInput.value = activeOpt?.dataset?.factor || 1;
+                calculateRow(row);
+            }
 
             qtyUnitSelect.addEventListener('change', () => {
                 const activeOpt = qtyUnitSelect.options[qtyUnitSelect.selectedIndex];
@@ -1129,11 +1105,10 @@
                 calculateRow(row);
             });
 
-            // Table cells
             const cells = [
                 document.createTextNode(''), codeInput, picker, categoryDisplay, variationSelect,
-                packingSelect, summaryDisplay, cartonInput, qtyUnitSelect,
-                totalWrapper, pricePcInput, costPcInput, salePriceInput, percentInput,
+                packingDisplay, cartonInput,
+                qtyUnitSelect, totalWrapper, priceWrapper, costPcInput, percentInput, salePriceInput,
                 amountInput,
             ];
 
@@ -1147,6 +1122,7 @@
             // Append hidden inputs
             row.appendChild(pcsInput);
             row.appendChild(unitHidden);
+            row.appendChild(packingHidden);
 
             // Action cell
             const actionCell = document.createElement('td');
@@ -1176,7 +1152,7 @@
                 const salePriceEl = row.querySelector('.sale-price');
                 const priceEl = row.querySelector('.price-pc');
                 if (salePriceEl && !Number(salePriceEl.value)) {
-                    salePriceEl.value = Number(priceEl.value || 0).toFixed(2);
+                    syncSaleFromPercent(row);
                 }
 
                 if (product && product.has_variations && product.variations.length) {
@@ -1193,25 +1169,25 @@
                 }
 
                 if (product) {
-                    if (product.unit_id) {
-                        unitHidden.value = product.unit_id;
-                        updateBaseUnitLabel(product.unit_id);
-                    }
-                    if (product.default_packing_id) {
-                        packingSelect.value = product.default_packing_id;
-                        populateLevels(product.default_packing_id, data.qty_unit_id || null);
-                    } else if (data.packing_id) {
-                        packingSelect.value = data.packing_id;
-                        populateLevels(data.packing_id, data.qty_unit_id || null);
-                    }
+                    const levels = product.packing_levels ?? [];
+
+                    packingHidden.value = levels.length ? (product.default_packing_id ?? '') : '';
+                    packingDisplay.value = buildPackingSummary(levels);
+
+                    unitHidden.value = product.unit_id ?? '';
+                    updateBaseUnitLabel(product.unit_id ?? null);
+
+                    populateLevels(levels, pendingQtyUnitId);
+                    pendingQtyUnitId = null;
+                } else {
+                    packingHidden.value = '';
+                    unitHidden.value = '';
+                    packingDisplay.value = '—';
+                    populateLevels([]);
                 }
 
                 calculateRow(row);
             });
-
-            if (data.packing_id) {
-                populateLevels(data.packing_id, data.qty_unit_id);
-            }
 
             calculateRow(row);
             updateRowNumbers();
@@ -1277,8 +1253,7 @@
                 total += Number(input.value) || 0;
             });
 
-            document.getElementById('importProductsTotal').textContent =
-                total.toFixed(2);
+            document.getElementById('importProductsTotal').textContent = total.toFixed(2);
         }
 
         function updateRowNumbers() {
@@ -1311,9 +1286,7 @@
                 return;
             }
             if (event.target.classList.contains('price-pc')) {
-                // If price/pc changes, keep the sale price fixed and re-derive %
-                // (Alternative: keep % fixed and re-derive sale price — uncomment if preferred)
-                syncPercentFromSale(row);
+                syncSaleFromPercent(row);;
             }
 
             calculateRow(row);
@@ -1342,7 +1315,7 @@
                 const fields = [
                     ['.product-id', 'product_id'],
                     ['.variation-select', 'product_variation_id'],
-                    ['.packing-select', 'packing_id'],
+                    ['.packing-id', 'packing_id'],
                     ['.qty-unit-select', 'qty_unit_id'],
                     ['.base-unit-id', 'unit_id'],
                     ['.pcs-per-carton', 'pcs_per_carton'],
@@ -1372,36 +1345,38 @@
             if (raw === '' || raw === null) return;
 
             const decimalFields = ['pcs-per-carton', 'carton-qty', 'total-pcs', 'price-pc',
-                'sale-price',
-                'sale-percent'
+                'sale-price', 'sale-percent'
             ];
             const isDecimalField = decimalFields.some(cls => input.classList.contains(cls));
 
             if (isDecimalField) {
                 const n = parseFloat(raw);
-                input.value = isNaN(n) ? '' : String(n);
+                input.value = isNaN(n) ? '' : String(Math.round(n * 10000) / 10000);
             }
-        }, true); // capture phase so it works for dynamically added inputs too
+        }, true);
 
 
         function recalcCosts() {
-            // category pools from step 1: amount
-            const pools = {};
+            const pools = {}; // category expense amount
+            const cbfPools = {}; // category CBF/CBM
+            let totalCbf = 0; // CBF/CBM of ALL selected categories (with or without products)
+
             document.querySelectorAll('#expense-rows .expense-row').forEach(r => {
                 const cat = r.querySelector('.expense-category').value;
                 if (!cat) return;
                 const amt = Number(r.querySelector('input[name*="[amount]"]').value) || 0;
+                const cbf = Number(r.querySelector('.cbf-input').value) || 0;
                 pools[cat] = (pools[cat] || 0) + amt;
+                cbfPools[cat] = (cbfPools[cat] || 0) + cbf;
+                totalCbf += cbf;
             });
 
             const globalExpense = Number(document.querySelector('#total_expense_display').value) || 0;
 
             const rows = [...rowsContainer.querySelectorAll('.import-product-row')];
-            let totalPcs = 0;
             const pcsByCat = {};
             rows.forEach(r => {
                 const pcs = Number(r.querySelector('.total-pcs').value) || 0;
-                totalPcs += pcs;
                 const c = r.dataset.categoryId;
                 if (c) pcsByCat[c] = (pcsByCat[c] || 0) + pcs;
             });
@@ -1409,17 +1384,23 @@
             rows.forEach(r => {
                 const price = Number(r.querySelector('.price-pc').value) || 0;
                 const c = r.dataset.categoryId;
+
                 const catPerPc = (c && pcsByCat[c] > 0) ? (pools[c] || 0) / pcsByCat[c] : 0;
-                const globalPerPc = totalPcs > 0 ? globalExpense / totalPcs : 0;
+
+                let globalPerPc = 0;
+                if (c && totalCbf > 0 && pcsByCat[c] > 0) {
+                    const catShare = globalExpense * ((cbfPools[c] || 0) / totalCbf);
+                    globalPerPc = catShare / pcsByCat[c];
+                }
+
                 const cost = price + catPerPc + globalPerPc;
 
                 const costInput = r.querySelector('.cost-pc');
                 costInput.value = cost.toFixed(4);
 
-                // Hover text on the cost input and its cell
                 const tip = `Price: ${price.toFixed(4)}\n` +
                     `Category expense: ${catPerPc.toFixed(4)}\n` +
-                    `Total expense: ${globalPerPc.toFixed(4)}\n` +
+                    `Total expense (CBF/CBM share): ${globalPerPc.toFixed(4)}\n` +
                     `Cost: ${cost.toFixed(4)}`;
                 costInput.title = tip;
                 costInput.closest('td').title = tip;
@@ -1427,8 +1408,7 @@
         }
 
         document.getElementById('expense-rows').addEventListener('input', recalcCosts);
-        document.getElementById(
-            'expense-rows').addEventListener('change', recalcCosts);
+        document.getElementById('expense-rows').addEventListener('change', recalcCosts);
 
         // ===== Auto-calculate Total Expense =====
         const expenseFields = ['freight_expense', 'fta_expense', 'fitting_expense', 'co_expense',
@@ -1459,6 +1439,6 @@
         // Run once on page load (in case of edit mode with existing values)
         calculateTotalExpense();
 
-        showStep(1);
+        showStep({{ $errors->has('import_products') && !$errors->has('expenses') ? 2 : 1 }});
     });
 </script>

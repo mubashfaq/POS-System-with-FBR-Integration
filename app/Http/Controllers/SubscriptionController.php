@@ -19,7 +19,7 @@ class SubscriptionController extends Controller
 
         try {
             $usage = $this->planService->usageFor($businessId);
-            $businessType = $this->planService->businessType();
+            $businessType = $this->planService->businessType($businessId);
         } catch (\Exception $e) {
             return redirect()->route('backend.admin.plans.choose')
                 ->with('info', 'Please select a plan to get started.');
@@ -36,16 +36,17 @@ class SubscriptionController extends Controller
             'plan_id' => 'required|exists:plans,id',
         ]);
         $now  = now();
+        $periodEnd = $now->copy()->addMonth();
         $plan = Plan::findOrFail($request->plan_id);
 
         Subscription::create([
             'business_id'          => session('business_id'),
             'plan_id'              => $plan->id,
             'current_period_start' => $now,
-            'current_period_end'   => $now->copy()->addMonth(),
+            'current_period_end'   => $periodEnd,
             'usage_reset_at'       => $now,
             'starts_at'            => $now,
-            'ends_at'              => null,
+            'ends_at'              => $periodEnd,
             'status'               => 'active',
         ]);
 

@@ -175,14 +175,17 @@
                                 <th>#</th>
                                 <th>Category</th>
                                 <th class="text-end">CBF / CBM</th>
+                                <th class="text-end">Share %</th>
                                 <th class="text-end">Category Expense</th>
+                                <th class="text-end">Total Expense Share</th>
                             </tr>
                         </thead>
                         <tbody id="detailsExpenseRows"></tbody>
                         <tfoot>
                             <tr>
-                                <th colspan="3" class="text-end">Total Category Expenses</th>
+                                <th colspan="4" class="text-end">Total Category Expenses</th>
                                 <th id="detailsExpensesTotal" class="text-end">0.00</th>
+                                <th id="detailsAllocatedTotal" class="text-end">0.00</th>
                             </tr>
                         </tfoot>
                     </table>
@@ -208,6 +211,7 @@
                             </tr>
                         </tfoot>
                     </table>
+                    <div id="detailsUnallocated" class="small text-muted mt-2" style="display:none;"></div>
                 </div>
             </div>
         </div>
@@ -335,6 +339,8 @@
                 $('#detailsExpensesTotal').text('0.00');
                 $('#detailsFixedExpenseRows').empty();
                 $('#detailsFixedExpensesTotal').text('0.00');
+                $('#detailsAllocatedTotal').text('0.00');
+                $('#detailsUnallocated').hide().text('');
 
                 $('#importDetailsContent').hide();
                 $('#importDetailsError').hide();
@@ -367,8 +373,13 @@
                                     ' ÷ ' + (breakdown.category_pcs || 0) + ' pcs)',
                                     'Total expense: ' + money(breakdown
                                         .global_per_pc || 0) +
-                                    ' (' + money(breakdown.global_total || 0) +
-                                    ' ÷ ' + (breakdown.total_pcs || 0) + ' pcs)',
+                                    ' (' + money(breakdown.global_total_all || 0) +
+                                    ' × ' +
+                                    money(breakdown.category_cbf || 0) + '/' +
+                                    money(breakdown.total_cbf || 0) +
+                                    ' CBF/CBM = ' + money(breakdown.global_total ||
+                                        0) + ' ÷ ' + (breakdown.total_pcs || 0) +
+                                    ' pcs)',
                                     'Cost: ' + money(product.cost_pc || 0),
                                 ].join('\n');
 
@@ -394,7 +405,7 @@
                         } else {
                             productHtml = `
                                 <tr>
-                                    <td colspan="10" class="text-center text-muted">
+                                    <td colspan="12" class="text-center text-muted">
                                         No products found.
                                     </td>
                                 </tr>
@@ -406,33 +417,48 @@
 
                         let expenseHtml = '';
                         let expenseTotal = 0;
+                        let allocatedTotal = 0;
 
                         if (data.expenses && data.expenses.length) {
                             data.expenses.forEach(function(expense, index) {
                                 const amount = Number(expense.amount) || 0;
+                                const allocated = Number(expense.allocated) || 0;
                                 expenseTotal += amount;
+                                if (expense.has_products) allocatedTotal += allocated;
 
                                 expenseHtml += `
                                     <tr>
                                         <td>${index + 1}</td>
                                         <td>${escapeHtml(expense.category)}</td>
                                         <td class="text-right">${money(expense.cbf_cbm)}</td>
+                                        <td class="text-right">${money(expense.share_percent)}%</td>
                                         <td class="text-right">${money(amount)}</td>
+                                        <td class="text-right">
+                                            ${money(allocated)}
+                                            ${expense.has_products ? '' : '<small class="text-muted d-block">no products</small>'}
+                                        </td>
                                     </tr>
                                 `;
                             });
                         } else {
                             expenseHtml = `
                                 <tr>
-                                    <td colspan="4" class="text-center text-muted">
-                                        No category expenses found.
-                                    </td>
+                                    <td colspan="6" class="text-center text-muted">No category expenses found.</td>
                                 </tr>
                             `;
                         }
 
                         $('#detailsExpenseRows').html(expenseHtml);
                         $('#detailsExpensesTotal').text(money(expenseTotal));
+                        $('#detailsAllocatedTotal').text(money(allocatedTotal));
+
+                        const unallocated = Number(data.unallocated_expense) || 0;
+                        if (unallocated > 0) {
+                            $('#detailsUnallocated')
+                                .text('Not allocated to any product: ' + money(unallocated) +
+                                    ' (categories without products, or no CBF/CBM entered).')
+                                .show();
+                        }
 
                         // -------- Fixed expense breakdown --------
                         let fixedHtml = '';

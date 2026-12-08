@@ -179,6 +179,7 @@ class WebsiteSettingController extends Controller
         $invoiceSetting->customer = $request->is_show_customer_invoice ?? 0;
         $invoiceSetting->sale_tax_number = $request->is_show_sale_tax_number ?? 0;
         $invoiceSetting->unit_price = $request->is_show_unit_price_invoice ?? 0;
+        $invoiceSetting->packing_info = $request->is_show_packing_info ?? 0;
         $invoiceSetting->invoice_number = $request->is_show_invoice_number_invoice ?? 0;
         $invoiceSetting->po_number = $request->is_show_po_number ?? 0;
         $invoiceSetting->date_on_top = $request->is_show_date_on_top ?? 0;
