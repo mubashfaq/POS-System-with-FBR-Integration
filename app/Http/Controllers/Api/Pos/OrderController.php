@@ -171,7 +171,7 @@ class OrderController extends Controller
         $data = $request->validate([
             'business_id' => ['required', 'integer', 'exists:businesses,id'],
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'user_id' => ['integer'],
+            'user_id' => ['nullable','integer'],
             'order_date' => ['required', 'date_format:Y-m-d'],
             'order_stage' => ['nullable', 'in:draft,submitted'],
             'order_discount' => ['nullable', 'numeric', 'min:0'],
@@ -184,7 +184,9 @@ class OrderController extends Controller
 
         $data['order_stage'] = 'submitted';
         $data['is_fbr_enabled'] = true;
-        $userId = $data['user_id'] ?? null;
+        $userId = isset($data['user_id'])
+        ? (int) $data['user_id']
+        : (int) (auth()->id() ?? 0);
 
         // ✅ Date validation: cannot be future, cannot be older than 7 days
         $orderDate = Carbon::createFromFormat('Y-m-d', $data['order_date'])->startOfDay();
@@ -200,14 +202,14 @@ class OrderController extends Controller
             ], 422);
         }
 
-        if ($orderDate->lt($today->copy()->subDays(7))) {
-            $this->logFailedOrder($data, $userId, 'past_date', 'Order date is more than 7 days old. Today: ' . $today->toDateString() . ', Order date: ' . $orderDate->toDateString());
+        if ($orderDate->lt($today->copy()->subDays(40))) {
+            $this->logFailedOrder($data, $userId, 'past_date', 'Order date is more than 40 days old. Today: ' . $today->toDateString() . ', Order date: ' . $orderDate->toDateString());
 
             return response()->json([
-                'error' => 'Order date is more than 7 days old.',
+                'error' => 'Order date is more than 40 days old.',
                 'order_date' => $orderDate->toDateString(),
                 'today' => $today->toDateString(),
-                'oldest_allowed' => $today->copy()->subDays(7)->toDateString(),
+                'oldest_allowed' => $today->copy()->subDays(40)->toDateString(),
             ], 422);
         }
 
