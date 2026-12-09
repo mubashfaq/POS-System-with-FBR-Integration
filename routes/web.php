@@ -130,10 +130,12 @@ Route::prefix('admin')->as('backend.admin.')->middleware(['admin', 'sanitize'])-
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
         Route::get('/list', 'list')->name('list');
+        Route::post('/activate', 'activate')->name('activate');
 
         Route::middleware('subscription.status')->group(function () {
             Route::post('/change-plan', 'changePlan')->name('change-plan.update');
             Route::patch('/status', 'updateStatus')->name('update-status');
+            Route::patch('/{subscription}/payment', 'updatePayment')->name('update-payment');
             Route::post('/cancel', 'cancel')->name('cancel');
             Route::get('/cancelled', 'cancelled')->name('cancelled');
             Route::get('/expired', 'expired')->name('expired');

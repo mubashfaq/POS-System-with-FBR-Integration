@@ -13,31 +13,33 @@ class Business extends Model
         'business_name',
         'email',
         'phone',
-        'logo','currency','facebook_link','whatsapp_link','youtube_link','instagram_link',
+        'logo',
+        'currency',
+        'facebook_link',
+        'whatsapp_link',
+        'youtube_link',
+        'instagram_link',
         'industry',
         'ntn',
         'business_type',
         'cnic',
         'state',
         'country',
-        'city','address',
+        'city',
+        'address',
         'enable_batch',
         'is_show_import'
     ];
 
     public function users()
     {
-        return $this->belongsToMany(User::class, 'user_business', 'business_id', 'user_id')
-                    ->withTimestamps();
+        return $this->belongsToMany(User::class, 'user_business', 'business_id', 'user_id')->withTimestamps();
     }
 
     public function subscription(): HasOne
     {
-        return $this->hasOne(Subscription::class)
-                    ->where('status', 'active')
-                    ->where('current_period_end', '>', now())
-                    ->with('plan')
-                    ->latestOfMany();
+        return $this->hasOne(Subscription::class)->where('status', 'active')->where('current_period_end', '>', now())
+            ->with('plan')->latestOfMany();
     }
 
     /**

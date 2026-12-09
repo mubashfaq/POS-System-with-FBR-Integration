@@ -28,6 +28,15 @@
                     </p>
                 </a>
             </li>
+            @hasrole('super_admin')
+                <li class="nav-item">
+                    <a href="{{ route('backend.admin.subscription.list') }}"
+                        class="nav-link {{ $route === 'backend.admin.subscriptions.list' ? 'active' : '' }}">
+                        <i class="fas fa-sync-alt"></i>
+                        <p>Subscriptions List</p>
+                    </a>
+                </li>
+            @endhasrole
 
             @if ($canSaleCreate)
 
@@ -570,14 +579,6 @@
                                                 class="nav-link {{ $route === 'backend.admin.plans.index' ? 'active' : '' }}">
                                                 <i class="far fa-circle nav-icon"></i>
                                                 <p>Plans List</p>
-                                            </a>
-                                        </li>
-
-                                        <li class="nav-item">
-                                            <a href="{{ route('backend.admin.subscription.list') }}"
-                                                class="nav-link {{ $route === 'backend.admin.subscriptions.list' ? 'active' : '' }}">
-                                                <i class="far fa-circle nav-icon"></i>
-                                                <p>Subscriptions List</p>
                                             </a>
                                         </li>
 
