@@ -1375,6 +1375,7 @@
 
             const rows = [...rowsContainer.querySelectorAll('.import-product-row')];
             const pcsByCat = {};
+            const totalPcs = rows.reduce((sum, r) => sum + (Number(r.querySelector('.total-pcs').value) || 0), 0);
             rows.forEach(r => {
                 const pcs = Number(r.querySelector('.total-pcs').value) || 0;
                 const c = r.dataset.categoryId;
@@ -1391,6 +1392,8 @@
                 if (c && totalCbf > 0 && pcsByCat[c] > 0) {
                     const catShare = globalExpense * ((cbfPools[c] || 0) / totalCbf);
                     globalPerPc = catShare / pcsByCat[c];
+                } else if (totalCbf <= 0 && totalPcs > 0) {
+                    globalPerPc = globalExpense / totalPcs;
                 }
 
                 const cost = price + catPerPc + globalPerPc;

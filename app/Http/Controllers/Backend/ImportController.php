@@ -766,6 +766,7 @@ class ImportController extends Controller
         $totalCbf = (float) $categoryCbf->sum();   // ALL categories entered
 
         $qtyByCategory = collect($items)->groupBy(fn($i) => (string) ($i['category_id'] ?? ''))->map(fn($g) => $g->sum('base_qty'));
+        $totalBaseQty = (float) collect($items)->sum(fn($i) => (float) ($i['base_qty'] ?? 0));
 
         $results = [];
         foreach ($items as $k => $item) {
@@ -779,6 +780,9 @@ class ImportController extends Controller
             $globalShare = 0.0;
             if ($catId !== '' && $totalCbf > 0 && $catQty > 0) {
                 $globalShare = $globalExpense * ((float) ($categoryCbf[$catId] ?? 0) / $totalCbf);
+            } elseif ($totalCbf <= 0 && $totalBaseQty > 0 && $catQty > 0) {
+                // Without category CBF/CBM, spread fixed expenses by total base quantity.
+                $globalShare = $globalExpense * ($catQty / $totalBaseQty);
             }
             $globalPerPc = $catQty > 0 ? ($globalShare / $catQty) : 0;
 

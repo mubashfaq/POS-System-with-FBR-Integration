@@ -14,12 +14,17 @@ trait CreatesApplication
     {
         $app = require __DIR__.'/../bootstrap/app.php';
 
-        $storagePath = '/tmp/pos_testing_storage';
-        if (!is_dir($storagePath . '/framework/cache')) {
-            @mkdir($storagePath . '/framework/cache/data', 0777, true);
-            @mkdir($storagePath . '/framework/views', 0777, true);
-            @mkdir($storagePath . '/framework/sessions', 0777, true);
-            @mkdir($storagePath . '/logs', 0777, true);
+        $storagePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pos_testing_storage';
+        foreach ([
+            'framework/cache/data',
+            'framework/views',
+            'framework/sessions',
+            'logs',
+        ] as $directory) {
+            $path = $storagePath . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $directory);
+            if (!is_dir($path)) {
+                @mkdir($path, 0777, true);
+            }
         }
         $app->useStoragePath($storagePath);
 
