@@ -21,10 +21,10 @@ class Subscription extends Model
 
     protected $casts = [
         'current_period_start' => 'datetime',
-        'current_period_end'   => 'datetime',
-        'usage_reset_at'       => 'datetime',
-        'starts_at'            => 'datetime',
-        'ends_at'              => 'datetime',
+        'current_period_end' => 'datetime',
+        'usage_reset_at' => 'datetime',
+        'starts_at' => 'datetime',
+        'ends_at' => 'datetime',
     ];
 
     // Relationships
@@ -50,9 +50,7 @@ class Subscription extends Model
      */
     public function countFrom(): Carbon
     {
-        return $this->usage_reset_at->gt($this->current_period_start)
-            ? $this->usage_reset_at
-            : $this->current_period_start;
+        return $this->usage_reset_at->gt($this->current_period_start) ? $this->usage_reset_at : $this->current_period_start;
     }
 
     /**
@@ -72,7 +70,6 @@ class Subscription extends Model
 
     public function scopeDueForExpiration($query)
     {
-        return $query->where('status', 'active')
-                     ->where('current_period_end', '<=', now());
+        return $query->where('status', 'active')->where('current_period_end', '<=', now());
     }
 }
