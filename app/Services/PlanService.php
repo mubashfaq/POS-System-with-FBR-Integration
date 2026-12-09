@@ -15,7 +15,7 @@ class PlanService
     public function getSubscription(?int $businessId = null): ?Subscription
     {
         $businessId = $businessId ?? session('business_id');
-        $business   = Business::find($businessId);
+        $business = Business::find($businessId);
 
         if (!$business) {
             return null;
@@ -39,20 +39,21 @@ class PlanService
 
     public function canCreateInvoice(string $invoiceType = 'pos_invoice', ?int $businessId = null): bool
     {
-        $businessId   = $businessId ?? session('business_id');
-        $sub          = $this->getSubscription($businessId);
+        $businessId = $businessId ?? session('business_id');
+        $sub = $this->getSubscription($businessId);
 
         if (!$sub) {
             return false;
         }
 
-        $plan         = $sub->plan;
+        $plan = $sub->plan;
         $businessType = $this->businessType($businessId);
 
         // pos or digital business → single shared pool, no per-type cap
         if ($businessType !== 'both') {
             $limit = $plan->combinedInvoiceLimit();
-            if ($limit === -1) return true;
+            if ($limit === -1)
+                return true;
 
             $used = $this->totalInvoicesUsed($sub, $businessId);
             return $used < $limit;
@@ -61,13 +62,14 @@ class PlanService
         // both business → each invoice type has its own separate cap
         return match ($invoiceType) {
             'pos_invoice' => $this->canCreatePosInvoice($sub, $plan, $businessId),
-            default       => $this->canCreateDigitalInvoice($sub, $plan, $businessId),
+            default => $this->canCreateDigitalInvoice($sub, $plan, $businessId),
         };
     }
 
     private function canCreatePosInvoice(Subscription $sub, Plan $plan, int $businessId): bool
     {
-        if ($plan->max_pos_invoices === -1) return true;
+        if ($plan->max_pos_invoices === -1)
+            return true;
 
         $used = Order::where('business_id', $businessId)
             ->where('type', 'pos_invoice')
@@ -79,7 +81,8 @@ class PlanService
 
     private function canCreateDigitalInvoice(Subscription $sub, Plan $plan, int $businessId): bool
     {
-        if ($plan->max_digital_invoices === -1) return true;
+        if ($plan->max_digital_invoices === -1)
+            return true;
 
         $used = Order::where('business_id', $businessId)
             ->where('type', '!=', 'pos_invoice')
@@ -96,7 +99,7 @@ class PlanService
     public function totalInvoicesUsed(?Subscription $sub = null, ?int $businessId = null): int
     {
         $businessId = $businessId ?? session('business_id');
-        $sub        ??= $this->getSubscription($businessId);
+        $sub ??= $this->getSubscription($businessId);
 
         if (!$sub) {
             return 0;
@@ -113,7 +116,7 @@ class PlanService
     public function posInvoicesUsed(?Subscription $sub = null, ?int $businessId = null): int
     {
         $businessId = $businessId ?? session('business_id');
-        $sub        ??= $this->getSubscription($businessId);
+        $sub ??= $this->getSubscription($businessId);
 
         if (!$sub) {
             return 0;
@@ -131,7 +134,7 @@ class PlanService
     public function digitalInvoicesUsed(?Subscription $sub = null, ?int $businessId = null): int
     {
         $businessId = $businessId ?? session('business_id');
-        $sub        ??= $this->getSubscription($businessId);
+        $sub ??= $this->getSubscription($businessId);
 
         if (!$sub) {
             return 0;
@@ -147,7 +150,7 @@ class PlanService
     public function canAddUser(?int $businessId = null): bool
     {
         $businessId = $businessId ?? session('business_id');
-        $sub        = $this->getSubscription($businessId);
+        $sub = $this->getSubscription($businessId);
 
         if (!$sub) {
             return false;
@@ -178,90 +181,90 @@ class PlanService
 
     public function usageFor(?int $businessId = null): array
     {
-        $businessId   = $businessId ?? session('business_id');
-        $sub          = $this->getSubscription($businessId);
+        $businessId = $businessId ?? session('business_id');
+        $sub = $this->getSubscription($businessId);
 
         if (!$sub) {
             return [
-                'plan'          => null,
-                'period'        => null,
+                'plan' => null,
+                'period' => null,
                 'business_type' => $this->businessType($businessId),
-                'invoices'      => [
-                    'mode'      => 'shared',
-                    'used'      => 0,
-                    'limit'     => 0,
+                'invoices' => [
+                    'mode' => 'shared',
+                    'used' => 0,
+                    'limit' => 0,
                     'remaining' => 0,
                     'unlimited' => false,
                     'breakdown' => ['pos' => 0, 'digital' => 0],
                 ],
                 'users' => [
-                    'used'      => UserBusiness::where('business_id', $businessId)->count(),
-                    'limit'     => 0,
+                    'used' => UserBusiness::where('business_id', $businessId)->count(),
+                    'limit' => 0,
                     'remaining' => 0,
                     'unlimited' => false,
                 ],
             ];
         }
 
-        $plan         = $sub->plan;
+        $plan = $sub->plan;
         $businessType = $this->businessType($businessId);
-        $countFrom    = $sub->countFrom();
-        $usersUsed    = UserBusiness::where('business_id', $businessId)->count();
+        $countFrom = $sub->countFrom();
+        $usersUsed = UserBusiness::where('business_id', $businessId)->count();
 
         // ── Invoice usage 
         if ($businessType !== 'both') {
             // Single shared pool — all invoices count together
-            $totalUsed     = $this->totalInvoicesUsed($sub, $businessId);
+            $totalUsed = $this->totalInvoicesUsed($sub, $businessId);
             $combinedLimit = $plan->combinedInvoiceLimit();
 
             $invoices = [
-                'mode'      => 'shared',
-                'used'      => $totalUsed,
-                'limit'     => $combinedLimit,
+                'mode' => 'shared',
+                'used' => $totalUsed,
+                'limit' => $combinedLimit,
                 'remaining' => $combinedLimit === -1 ? null : max(0, $combinedLimit - $totalUsed),
                 'unlimited' => $combinedLimit === -1,
             ];
         } else {
             // Separate buckets — POS and Digital tracked independently
-            $posUsed     = $this->posInvoicesUsed($sub, $businessId);
+            $posUsed = $this->posInvoicesUsed($sub, $businessId);
             $digitalUsed = $this->digitalInvoicesUsed($sub, $businessId);
 
             $invoices = [
-                'mode'    => 'split',
-                'pos'     => [
-                    'used'      => $posUsed,
-                    'limit'     => $plan->max_pos_invoices,
+                'mode' => 'split',
+                'pos' => [
+                    'used' => $posUsed,
+                    'limit' => $plan->max_pos_invoices,
                     'remaining' => $plan->max_pos_invoices === -1 ? null : max(0, $plan->max_pos_invoices - $posUsed),
                     'unlimited' => $plan->max_pos_invoices === -1,
                 ],
                 'digital' => [
-                    'used'      => $digitalUsed,
-                    'limit'     => $plan->max_digital_invoices,
+                    'used' => $digitalUsed,
+                    'limit' => $plan->max_digital_invoices,
                     'remaining' => $plan->max_digital_invoices === -1 ? null : max(0, $plan->max_digital_invoices - $digitalUsed),
                     'unlimited' => $plan->max_digital_invoices === -1,
                 ],
-                'total_used'  => $posUsed + $digitalUsed,
+                'total_used' => $posUsed + $digitalUsed,
                 'total_limit' => $plan->combinedInvoiceLimit(),
             ];
         }
 
         return [
             'plan' => [
-                'name'     => $plan->name,
-                'slug'     => $plan->slug,
+                'name' => $plan->name,
+                'slug' => $plan->slug,
                 'features' => $plan->features ?? [],
             ],
             'period' => [
-                'start'          => $sub->current_period_start,
-                'end'            => $sub->current_period_end,
+                'start' => $sub->current_period_start,
+                'end' => $sub->current_period_end,
                 'days_remaining' => $sub->daysRemaining(),
-                'count_from'     => $countFrom,
+                'count_from' => $countFrom,
             ],
             'business_type' => $businessType,
-            'invoices'      => $invoices,
+            'invoices' => $invoices,
             'users' => [
-                'used'      => $usersUsed,
-                'limit'     => $plan->max_users,
+                'used' => $usersUsed,
+                'limit' => $plan->max_users,
                 'remaining' => $plan->max_users === -1 ? null : max(0, $plan->max_users - $usersUsed),
                 'unlimited' => $plan->max_users === -1,
             ],
@@ -271,8 +274,8 @@ class PlanService
 
     public function changePlan(Plan $newPlan, ?int $businessId = null): array
     {
-        $businessId   = $businessId ?? session('business_id');
-        $sub          = $this->getSubscription($businessId);
+        $businessId = $businessId ?? session('business_id');
+        $sub = $this->getSubscription($businessId);
 
         if (!$sub) {
             return [
@@ -283,7 +286,7 @@ class PlanService
         }
 
         $businessType = $this->businessType($businessId);
-        $warning      = null;
+        $warning = null;
 
         if ($businessType !== 'both') {
             $newLimit = $newPlan->combinedInvoiceLimit();
@@ -291,9 +294,9 @@ class PlanService
                 $warning = "You have already reached or exceeded the {$newPlan->name} plan invoice limit. You will not be able to create invoices until next renewal.";
             }
         } else {
-            $posUsed     = $this->posInvoicesUsed($sub, $businessId);
+            $posUsed = $this->posInvoicesUsed($sub, $businessId);
             $digitalUsed = $this->digitalInvoicesUsed($sub, $businessId);
-            $warnings    = [];
+            $warnings = [];
 
             if ($newPlan->max_pos_invoices !== -1 && $posUsed >= $newPlan->max_pos_invoices) {
                 $warnings[] = "POS invoice limit ({$newPlan->max_pos_invoices})";
@@ -308,7 +311,7 @@ class PlanService
         }
 
         $sub->update([
-            'plan_id'        => $newPlan->id,
+            'plan_id' => $newPlan->id,
             'usage_reset_at' => now(),
         ]);
 
