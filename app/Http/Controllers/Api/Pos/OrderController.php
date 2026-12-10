@@ -307,34 +307,177 @@ class OrderController extends Controller
         ]);
     }
 
-    public function store(Request $request)
-    {
-        $data = $request->validate([
-            'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'order_discount' => ['nullable', 'numeric', 'min:0'],
-            'paid' => ['nullable', 'numeric', 'min:0'],
-            'check_duplicate' => ['nullable', 'boolean'],
+    // public function store(Request $request)
+    // {
+    //     $data = $request->validate([
+    //         'customer_id' => ['required', 'integer', 'exists:customers,id'],
+    //         'order_discount' => ['nullable', 'numeric', 'min:0'],
+    //         'paid' => ['nullable', 'numeric', 'min:0'],
+    //         'check_duplicate' => ['nullable', 'boolean'],
 
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
-            'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
-            'items.*.purchase_item_id' => ['nullable', 'integer', 'exists:purchase_items,id'],
-            'items.*.price_override' => ['nullable', 'numeric', 'min:0'],
-            'items.*.product_variation_id' => ['nullable', 'integer', 'exists:product_variations,id'],
-            // optional, only if the API client needs them
-            'items.*.packing_id' => ['nullable', 'integer'],
-            'items.*.qty_unit_id' => ['nullable', 'integer', 'required_with:items.*.packing_id'],
-            'items.*.accessories' => ['nullable', 'array'],
+    //         'items' => ['required', 'array', 'min:1'],
+    //         'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+    //         'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
+    //         'items.*.purchase_item_id' => ['nullable', 'integer', 'exists:purchase_items,id'],
+    //         'items.*.price_override' => ['nullable', 'numeric', 'min:0'],
+    //         'items.*.product_variation_id' => ['nullable', 'integer', 'exists:product_variations,id'],
+    //         // optional, only if the API client needs them
+    //         'items.*.packing_id' => ['nullable', 'integer'],
+    //         'items.*.qty_unit_id' => ['nullable', 'integer', 'required_with:items.*.packing_id'],
+    //         'items.*.accessories' => ['nullable', 'array'],
+    //     ]);
+
+    //     $business = $request->attributes->get('business');
+    //     if (!$business) {
+    //         return response()->json(['error' => 'No business selected'], 422);
+    //     }
+
+    //     /* ===== duplicate check (no order created) ===== */
+    //     if ($request->boolean('check_duplicate')) {
+    //         $products = Product::where('business_id', $business->id)->whereIn('id', collect($data['items'])->pluck('product_id'))
+    //             ->get()->keyBy('id');
+
+    //         $carts = collect($data['items'])->map(function ($i) use ($products) {
+    //             $o = new \stdClass();
+    //             $o->product = $products[$i['product_id']] ?? null;
+    //             $o->quantity = $i['quantity'];
+    //             $o->purchase_item_id = $i['purchase_item_id'] ?? null;
+    //             $o->price_override = $i['price_override'] ?? null;
+    //             return $o;
+    //         });
+
+    //         if ($carts->contains(fn($c) => is_null($c->product))) {
+    //             return response()->json(['error' => 'One or more products not found'], 422);
+    //         }
+
+    //         $dup = $this->duplicateOrderService->findDuplicate($data['customer_id'], $business->id, $carts);
+
+    //         return response()->json($dup
+    //             ? ['duplicate' => true, 'message' => 'Same order already exists. Do you want to create it again?']
+    //             : ['duplicate' => false]);
+    //     }
+
+    //     /* ===== create order via shared service ===== */
+    //     $payload = [
+    //         'business_id' => $business->id,
+    //         'customer_id' => $data['customer_id'],
+    //         'order_stage' => 'submitted',  // FBR enabled: sent to FBR, then submitted. Disabled: submitted directly.
+    //         'order_discount' => $data['order_discount'] ?? 0,
+    //         'paid' => $data['paid'] ?? 0,
+    //         'items' => collect($data['items'])->map(fn($i) => [
+    //             'product_id' => $i['product_id'],
+    //             'qty' => $i['quantity'],
+    //             'price' => $i['price_override'] ?? null,
+    //             'purchase_item_id' => $i['purchase_item_id'] ?? null,
+    //             'product_variation_id' => $i['product_variation_id'] ?? null,
+    //             'packing_id' => $i['packing_id'] ?? null,
+    //             'qty_unit_id' => $i['qty_unit_id'] ?? null,
+    //             'accessories' => $i['accessories'] ?? [],
+    //         ])->all(),
+    //     ];
+
+    //     try {
+    //         $result = $this->orders->create($payload, auth()->id());
+    //     } catch (InsufficientStockException $e) {
+    //         return response()->json([
+    //             'error' => "Insufficient stock for product: {$e->getMessage()}",
+    //         ], 422);
+    //     } catch (FbrRejectedException $e) {
+    //         // empty fbrResponse means FBR never answered (timeout / connection error)
+    //         $fbrUnreachable = empty($e->fbrResponse);
+
+    //         return response()->json([
+    //             'error' => $e->getMessage(),
+    //             'error_code' => $e->fbrCode,
+    //             'error_message' => $e->fbrResponse['Message'] ?? null,
+    //             'fbr_api_response' => $e->fbrResponse ?: null,
+    //         ], $fbrUnreachable ? 502 : 422);
+    //     }
+
+    //     $order = $result['order'];
+    //     $fbr = $result['fbr'];   // null when FBR is disabled
+
+    //     return response()->json([
+    //         'message' => $fbr ? 'Order completed successfully!' : 'Order completed successfully (FBR Not Integrated)',
+    //         'fbr_enabled' => (bool) $order->fbr_integration_enabled,
+    //         'order' => $order,
+    //         'fbr_payload_sent' => $fbr['payload'] ?? null,
+    //         'fbr_api_response' => $fbr['raw'] ?? null,
+    //     ], 200);
+    // }
+
+    public function store(Request $request){
+        Log::info('MOBILE ORDER RAW', [
+            'url'     => $request->fullUrl(),
+            'method'  => $request->method(),
+            'user_id' => auth()->id(),
+            'business_id_attr' => optional($request->attributes->get('business'))->id,
+            'headers' => [
+                'content-type'  => $request->header('Content-Type'),
+                'x-business-id' => $request->header('X-Business-Id'),
+                'user-agent'    => $request->header('User-Agent'),
+            ],
+            'body'    => $request->all(),
         ]);
+        
+        
+        
+        try {
+            // mobile "price" bhejta hai -> usay price_override bana do
+        if (is_array($request->input('items'))) {
+            $items = collect($request->input('items'))->map(function ($i) {
+                if (is_array($i) && !isset($i['price_override']) && isset($i['price'])) {
+                    $i['price_override'] = $i['price'];
+                }
+                return $i;
+            })->all();
+
+            $request->merge(['items' => $items]);
+        }
+            $data = $request->validate([
+                'customer_id' => ['required', 'integer', 'exists:customers,id'],
+                'order_date' => ['nullable', 'date_format:Y-m-d'],
+                'order_discount' => ['nullable', 'numeric', 'min:0'],
+                'paid' => ['nullable', 'numeric', 'min:0'],
+                'check_duplicate' => ['nullable', 'boolean'],
+
+                'items' => ['required', 'array', 'min:1'],
+                'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+                'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
+                'items.*.purchase_item_id' => ['nullable', 'integer', 'exists:purchase_items,id'],
+                'items.*.price_override' => ['nullable', 'numeric', 'min:0'],
+                'items.*.price'          => ['nullable', 'numeric', 'min:0'],
+                'items.*.product_variation_id' => ['nullable', 'integer', 'exists:product_variations,id'],
+                'items.*.packing_id' => ['nullable', 'integer'],
+                'items.*.qty_unit_id' => ['nullable', 'integer', 'required_with:items.*.packing_id'],
+                'items.*.accessories' => ['nullable', 'array'],
+            ]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            Log::warning('Mobile order validation failed', [
+                'errors' => $e->errors(),
+                'input' => $request->all(),
+            ]);
+            throw $e;
+        }
 
         $business = $request->attributes->get('business');
         if (!$business) {
             return response()->json(['error' => 'No business selected'], 422);
         }
 
+        // customer isi business ka hona chahiye
+        $customerExists = \App\Models\Customer::where('business_id', $business->id)
+            ->where('id', $data['customer_id'])
+            ->exists();
+
+        if (!$customerExists) {
+            return response()->json(['error' => 'Customer not found for this business.'], 422);
+        }
+
         /* ===== duplicate check (no order created) ===== */
         if ($request->boolean('check_duplicate')) {
-            $products = Product::where('business_id', $business->id)->whereIn('id', collect($data['items'])->pluck('product_id'))
+            $products = Product::where('business_id', $business->id)
+                ->whereIn('id', collect($data['items'])->pluck('product_id'))
                 ->get()->keyBy('id');
 
             $carts = collect($data['items'])->map(function ($i) use ($products) {
@@ -361,7 +504,8 @@ class OrderController extends Controller
         $payload = [
             'business_id' => $business->id,
             'customer_id' => $data['customer_id'],
-            'order_stage' => 'submitted',  // FBR enabled: sent to FBR, then submitted. Disabled: submitted directly.
+            'order_date' => $data['order_date'] ?? now()->toDateString(),
+            'order_stage' => 'submitted',
             'order_discount' => $data['order_discount'] ?? 0,
             'paid' => $data['paid'] ?? 0,
             'items' => collect($data['items'])->map(fn($i) => [
@@ -376,22 +520,42 @@ class OrderController extends Controller
             ])->all(),
         ];
 
+        // asli request bhi log karein (app price_override bhej raha hai ya nahi)
+        Log::info('Mobile order request received', ['raw_request' => $request->all()]);
+
         try {
-            $result = $this->orders->create($payload, auth()->id());
+            $result = $this->orders->create($payload, (int) auth()->id());
         } catch (InsufficientStockException $e) {
             return response()->json([
                 'error' => "Insufficient stock for product: {$e->getMessage()}",
             ], 422);
         } catch (FbrRejectedException $e) {
+            Log::warning('Mobile order FBR rejected', [
+                'message' => $e->getMessage(),
+                'code' => $e->fbrCode,
+                'fbr_response' => $e->fbrResponse,
+                'fbr_payload_sent' => $e->payload ?? null,   // FBR ko jo asal payload gaya
+                'payload' => $payload,
+            ]);
+
             // empty fbrResponse means FBR never answered (timeout / connection error)
             $fbrUnreachable = empty($e->fbrResponse);
 
             return response()->json([
                 'error' => $e->getMessage(),
                 'error_code' => $e->fbrCode,
-                'error_message' => $e->fbrResponse['Message'] ?? null,
+                'error_message' => $e->fbrResponse['Message'] ?? $e->fbrResponse['Response'] ?? null,
                 'fbr_api_response' => $e->fbrResponse ?: null,
             ], $fbrUnreachable ? 502 : 422);
+        } catch (\Throwable $e) {
+            Log::error('Mobile order failed', [
+                'message' => $e->getMessage(),
+                'file' => $e->getFile() . ':' . $e->getLine(),
+                'payload' => $payload,
+            ]);
+            report($e);
+
+            return response()->json(['error' => 'Something went wrong'], 500);
         }
 
         $order = $result['order'];
