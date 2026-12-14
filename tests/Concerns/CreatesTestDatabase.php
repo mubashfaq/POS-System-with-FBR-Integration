@@ -57,6 +57,16 @@ trait CreatesTestDatabase
             $table->timestamps();
         });
 
+        // Order's creating hook looks up the current subscription to attribute
+        // each invoice. Keep the minimal schema that hook needs in this custom
+        // in-memory database (which does not run Laravel migrations).
+        Schema::create('subscriptions', function ($table) {
+            $table->id();
+            $table->unsignedBigInteger('business_id');
+            $table->string('status')->default('active');
+            $table->timestamp('current_period_end')->nullable();
+        });
+
         Schema::create('business_counters', function ($table) {
             $table->id();
             $table->unsignedBigInteger('business_id');
@@ -173,6 +183,7 @@ trait CreatesTestDatabase
         Schema::create('orders', function ($table) {
             $table->id();
             $table->unsignedBigInteger('business_id')->default(1);
+            $table->unsignedBigInteger('subscription_id')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('user_id')->nullable();
             $table->unsignedBigInteger('invoice_number')->default(1);
