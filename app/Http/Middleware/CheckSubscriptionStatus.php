@@ -16,7 +16,7 @@ class CheckSubscriptionStatus
 {
     // Routes that are always accessible regardless of subscription status
     private array $exempt = [
-        // 'backend.admin.subscription.*',
+        'backend.admin.subscription.*',
         'backend.admin.plans.choose',
         'logout',
     ];
@@ -58,20 +58,25 @@ class CheckSubscriptionStatus
 
         $subscription = $business->subscription;
 
-        // No subscription
         if (!$subscription) {
+            $latest = \App\Models\Subscription::where('business_id', $businessId)
+                ->latest('id')
+                ->first();
+
+            if ($latest) {
+                if (
+                    $latest->status === 'active' &&
+                    $latest->current_period_end &&
+                    $latest->current_period_end->lte(now())
+                ) {
+                    $latest->update(['status' => 'expired']);
+                }
+
+                return redirect()->route('backend.admin.subscription.index');
+            }
+
             return redirect()->route('backend.admin.plans.choose')
                 ->with('warning', 'Please activate a plan to continue.');
-        }
-
-        // Cancelled
-        if ($subscription->status === 'cancelled') {
-            return redirect()->route('backend.admin.subscription.cancelled');
-        }
-
-        // Expired
-        if ($subscription->status === 'expired') {
-            return redirect()->route('backend.admin.subscription.expired');
         }
 
         return $next($request);

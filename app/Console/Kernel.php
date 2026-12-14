@@ -2,12 +2,10 @@
 
 namespace App\Console;
 
-use App\Jobs\SendFBRInvoiceJob;
 use App\Models\Order;
 use App\Models\OrderLog;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -16,10 +14,6 @@ class Kernel extends ConsoleKernel
     /**
      * Define the application's command schedule.
      */
-
-    protected $commands = [
-        \App\Console\Commands\ExpireSubscriptions::class,
-    ];
 
     protected function schedule(Schedule $schedule): void
     {

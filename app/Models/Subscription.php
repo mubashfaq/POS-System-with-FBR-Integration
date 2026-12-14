@@ -17,6 +17,8 @@ class Subscription extends Model
         'starts_at',
         'ends_at',
         'status',
+        'cancellation_reason',
+        'payment_status',
     ];
 
     protected $casts = [
@@ -26,8 +28,6 @@ class Subscription extends Model
         'starts_at' => 'datetime',
         'ends_at' => 'datetime',
     ];
-
-    // Relationships
 
     public function business(): BelongsTo
     {
@@ -39,29 +39,25 @@ class Subscription extends Model
         return $this->belongsTo(Plan::class);
     }
 
-    // Key Logic
-
-    /**
-     * The point from which invoices are counted.
-     * Returns whichever is more recent: period start OR last usage reset (upgrade).
-     *
-     * Normal month:  count from current_period_start
-     * After upgrade: count from usage_reset_at (fresh start for new plan)
-     */
     public function countFrom(): Carbon
     {
-        return $this->usage_reset_at->gt($this->current_period_start) ? $this->usage_reset_at : $this->current_period_start;
+        if (
+            $this->usage_reset_at &&
+            $this->current_period_start &&
+            $this->usage_reset_at->gt($this->current_period_start)
+        ) {
+            return $this->usage_reset_at;
+        }
+
+        return ($this->current_period_start ?? $this->usage_reset_at ?? now())
+            ->copy()
+            ->startOfDay();
     }
 
-    /**
-     * Days remaining in current billing period.
-     */
     public function daysRemaining(): int
     {
         return (int) now()->diffInDays($this->current_period_end, false);
     }
-
-    // ─── Scopes ──────────────────────────────────────────────────────────────
 
     public function scopeActive($query)
     {
