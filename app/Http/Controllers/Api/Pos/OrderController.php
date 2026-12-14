@@ -842,27 +842,6 @@ class OrderController extends Controller
                 }
             }
 
-            // $fbrItems[] = [
-            //     "hsCode" => $product->hsCode,
-            //     "productDescription" => $product->name,
-            //     // "productDescription" => $product->hs_description,
-            //     "rate" => $rateText,
-            //     "uoM" => $product->uom,
-            //     "quantity" => $qty,
-            //     "totalValues" => $lineTotal + $furtherTax,
-            //     "valueSalesExcludingST" => $valueExTax,
-            //     "fixedNotifiedValueOrRetailPrice" => $product->price,
-            //     "salesTaxApplicable" => $salesTax,
-            //     "salesTaxWithheldAtSource" => 0,
-            //     "extraTax" => 0,
-            //     "furtherTax" => (float) $furtherTax,
-            //     "sroScheduleNo" => $product->sro_schedule ?: null,
-            //     "fedPayable" => 0,
-            //     "discount" => 0,
-            //     "saleType" => $product->sale_type,
-            //     "sroItemSerialNo" => $product->sro_item
-            // ];
-
             $fbrItems[] = [
                 "hsCode" => $product->hsCode,
                 "productDescription" => $product->name,
@@ -903,30 +882,11 @@ class OrderController extends Controller
             $SN = "SN002";
 
         }
-        // $fbrPayload = [
-        //     "invoiceType" => "Sale Invoice",
-        //     "invoiceDate" => now()->format('Y-m-d'),
-        //     "sellerNTNCNIC" => $business->cnic,
-        //     "sellerBusinessName" => $business->business_name,
-        //     "sellerProvince" => $business->state,
-        //     "sellerAddress" => $business->address,
-        //     "buyerNTNCNIC" => $customer->ntn_cnic,
-        //     "buyerBusinessName" => $customer->name,
-        //     "buyerProvince" => $customer->province,
-        //     "buyerAddress" => $customer->address,
-        //     "buyerRegistrationType" => $buyerRegType,
-        //     "invoiceRefNo" => "INV-" . $order->id,
-        //     // "invoiceRefNo" => "INV-" . "INV00112200",
-        //     "scenarioId" => "SN001",
-        //     "items" => $fbrItems
-        // ];
 
 
         $fbrPayload = [
             "buyerRegistrationType" => $buyerRegType,
             "invoiceType" => "Sale Invoice",
-            // "invoiceDate" => now()->format('Y-m-d'),
-            // "invoiceDate" => now()->subDay()->format('Y-m-d'),
             "invoiceDate" => now('UTC')->format('Y-m-d'),
             "sellerNTNCNIC" => $business->ntn,
             "sellerBusinessName" => $business->business_name,
@@ -945,10 +905,9 @@ class OrderController extends Controller
             'payload' => $fbrPayload
         ]);
 
-        // dd($fbrPayload);
 
         // Check if FBR integration is disabled
-        if (!FbrTokenService::isIntegrationEnabled()) {
+        if (!FbrTokenService::isIntegrationEnabled($businessId)) {
 
             DB::commit();
 
@@ -965,9 +924,6 @@ class OrderController extends Controller
             ]);
 
 
-            // dd(json_encode($fbrPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-// dd($fbrPayload);
-
             $tokens = FbrTokenService::getToken();
             if (is_array($tokens)) {
                 $token = $tokens['digital_token'];
@@ -976,15 +932,6 @@ class OrderController extends Controller
             }
 
             try {
-                // $response = Http::withOptions([
-                //     'timeout' => 2420,
-                //     'connect_timeout' => 2420,
-                // ])->withHeaders([
-                //     'Authorization' => "Bearer $token",
-                //     'Content-Type' => 'application/json',        
-                //     'Accept-Encoding' => 'gzip, deflate, br',
-                //     'Accept' => '*/*'
-                // ])->post("https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb", $fbrPayload);
                 $response = Http::withOptions([
                     'timeout' => 2420,
                     'connect_timeout' => 2420,
@@ -995,8 +942,6 @@ class OrderController extends Controller
                             'Accept' => '*/*'
                         ])->withBody(json_encode($fbrPayload), 'application/json')
                     ->post('https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata');
-
-                // ->post("https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb", $fbrPayload);
 
             } catch (\Illuminate\Http\Client\ConnectionException $e) {
                 info('Connection Exception: ' . $e->getMessage());
@@ -1054,8 +999,6 @@ class OrderController extends Controller
                             'Accept' => '*/*'
                         ])->withBody(json_encode($fbrPayload), 'application/json')
                     ->post("https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata");
-                //  ->post("https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb", $fbrPayload);
-
 
             } catch (\Illuminate\Http\Client\ConnectionException $e) {
                 info('Connection Exception: ' . $e->getMessage());
@@ -1071,9 +1014,6 @@ class OrderController extends Controller
                 'fbr_invoice_no' => $fbr_invoice_number,
             ]);
 
-
-
-            // PosCart::where('user_id', auth()->id())->delete();
 
             return response()->json([
                 'message' => 'Order completed successfully!',

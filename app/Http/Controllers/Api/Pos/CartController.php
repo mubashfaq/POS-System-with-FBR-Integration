@@ -12,6 +12,7 @@ class CartController extends Controller
     {
         $request->validate([
             'product_id' => 'required|exists:products,id',
+            'product_variation_id' => 'nullable|integer|exists:product_variations,id',
             'purchase_item_id' => 'nullable|integer|exists:purchase_items,id'
         ]);
 
@@ -23,7 +24,12 @@ class CartController extends Controller
                 $request->product_id,
                 $business->id,
                 currentRegistrationStatus(),
-                $request->purchase_item_id
+                $request->purchase_item_id,
+                null,   // parentCartId
+                null,   // overrideQty
+                false,  // skipStockCheck
+                $request->product_variation_id,
+                $request->qty_unit_id
             );
 
             return response()->json([
