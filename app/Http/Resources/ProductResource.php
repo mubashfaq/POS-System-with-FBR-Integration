@@ -78,6 +78,8 @@ class ProductResource extends JsonResource
             'discounted_price' => (float) $this->discounted_price,
             'quantity' => $totalStock,
             'status' => $this->status,
+            'rate_of_tax' => $this->rate_of_tax,
+            'pos_sale_tax' => $this->pos_sale_tax,
             'created_at' => $this->created_at,
             'unit_id' => $this->unit_id,
             'base_unit_id' => $this->unit_id,
