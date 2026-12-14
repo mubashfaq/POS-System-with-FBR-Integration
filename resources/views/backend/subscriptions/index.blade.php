@@ -4,51 +4,21 @@
 
 @section('content')
     @hasrole('super_admin')
-    @if ($subscription)
+    @if ($subscription && $subscription->status !== 'active')
         <div class="mt-n5 mb-3 d-flex justify-content-end">
-            <div class="dropdown d-inline">
-                <button class="btn action-button dropdown-toggle" type="button" data-toggle="dropdown">
-                    Change Status
-                </button>
-
-                <div class="dropdown-menu">
-                    <button type="button"
-                        class="dropdown-item submit-status {{ $subscription->status == 'active' ? 'disabled' : '' }}"
-                        data-status="active">
-                        Activate
-                    </button>
-                    <button type="button"
-                        class="dropdown-item submit-status {{ $subscription->status == 'cancelled' ? 'active' : '' }}"
-                        data-status="cancelled">
-                        Cancel
-                    </button>
-                    <button type="button"
-                        class="dropdown-item submit-status {{ $subscription->status == 'expired' ? 'active' : '' }}"
-                        data-status="expired">
-                        Expire
-                    </button>
-                </div>
-            </div>
-
-            <form id="statusForm" action="{{ route('backend.admin.subscription.update-status') }}" method="POST">
+            <form action="{{ route('backend.admin.subscription.update-status') }}" method="POST">
                 @csrf
                 @method('PATCH')
-
                 <input type="hidden" name="subscription_id" value="{{ $subscription->id }}">
-                <input type="hidden" name="status" id="statusInput">
+                <input type="hidden" name="status" value="active">
+                <button type="submit" class="btn action-button">Activate plan</button>
             </form>
-            @if ($subscription->status == 'active')
-
-                <a href="{{ route('backend.admin.plans.choose') }}" class="btn action-button ml-2">
-                    ⬆ Upgrade Plan
-                </a>
-            @endif
         </div>
     @endif
 
     @endhasrole
 
-    @if($usage['plan'] == null)
+    @if (!$subscription)
         <div class="card border-0 shadow-sm my-3">
             <div class="card-body text-center p-3">
                 <h6 class="mb-2">No Active Plan</h6>
@@ -80,7 +50,16 @@
 
                             <div class="mb-2 d-flex justify-content-between">
                                 <span class="text-muted small">Status</span>
-                                <span class="badge bg-primary">Active</span>
+                                @php
+                                    $subscriptionStatus = $subscription?->status ?? 'none';
+                                    $subscriptionStatusClass = match ($subscriptionStatus) {
+                                        'active' => 'bg-success',
+                                        'cancelled' => 'bg-warning text-dark',
+                                        'expired' => 'bg-danger',
+                                        default => 'bg-secondary',
+                                    };
+                                @endphp
+                                <span class="badge {{ $subscriptionStatusClass }}">{{ ucfirst($subscriptionStatus) }}</span>
                             </div>
                             <div class="mb-2 d-flex justify-content-between">
                                 <span class="text-muted small">Period Start</span>
@@ -97,9 +76,20 @@
                             <div class="d-flex justify-content-between">
                                 <span class="text-muted small">Resets In</span>
                                 <span class="small fw-semibold text-primary">
-                                    {{ $usage['period']['days_remaining'] }} day(s)
+                                    @if (in_array($subscription?->status, ['cancelled', 'expired'], true))
+                                        —
+                                    @else
+                                        {{ $usage['period']['days_remaining'] }} day(s)
+                                    @endif
                                 </span>
                             </div>
+
+                            @if ($subscription->status === 'cancelled' && filled($subscription->cancellation_reason))
+                                <div class="alert alert-light border mt-3 mb-0 py-2 small">
+                                    <strong>Cancellation reason:</strong>
+                                    <div class="mt-1">{{ $subscription->cancellation_reason }}</div>
+                                </div>
+                            @endif
 
                             <hr>
 
@@ -125,10 +115,12 @@
                                 <a href="{{ route('backend.admin.plans.choose') }}" class="btn btn-outline-primary btn-sm">
                                     Change Plan
                                 </a>
-                                <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal"
-                                    data-bs-target="#cancelModal">
-                                    Cancel Subscription
-                                </button>
+                                @if ($subscription->status === 'active' && $subscription->current_period_end?->isFuture())
+                                    <button type="button" class="btn btn-outline-danger btn-sm" data-toggle="modal"
+                                        data-target="#cancelModal">
+                                        Cancel Subscription
+                                    </button>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -381,47 +373,37 @@
                 <div class="modal-content">
                     <div class="modal-header border-0 pb-0">
                         <h5 class="modal-title fw-bold text-danger">Cancel Subscription?</h5>
-                        <button type="button" class="close text-dark" data-bs-dismiss="modal">
+                        <button type="button" class="close text-dark" data-dismiss="modal">
                             <span>&times;</span>
                         </button>
                     </div>
-                    <div class="modal-body">
-                        <p class="text-muted">
-                            Are you sure you want to cancel your <strong>{{ $usage['plan']['name'] }}</strong> plan?
-                        </p>
-                        <ul class="text-muted small">
-                            <li>Your subscription will be marked as cancelled immediately.</li>
-                            <li>You will lose access to plan features.</li>
-                            <li>Your data (invoices, products) will not be deleted.</li>
-                        </ul>
-                    </div>
-                    <div class="modal-footer border-0 pt-0">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
-                            Keep My Plan
-                        </button>
-                        <form action="{{ route('backend.admin.subscription.cancel') }}" method="POST">
-                            @csrf
+                    <form action="{{ route('backend.admin.subscription.cancel') }}" method="POST">
+                        @csrf
+                        <div class="modal-body">
+                            <p class="text-muted">
+                                Are you sure you want to cancel your <strong>{{ $usage['plan']['name'] }}</strong> plan?
+                            </p>
+                            <ul class="text-muted small">
+                                <li>Your subscription will be marked as cancelled immediately.</li>
+                                <li>You will lose access to plan features.</li>
+                                <li>Your data (invoices, products) will not be deleted.</li>
+                            </ul>
+                            <label for="my-cancellation-reason">Cancellation reason</label>
+                            <textarea id="my-cancellation-reason" name="cancellation_reason" class="form-control"
+                                rows="4" maxlength="2000" required></textarea>
+                        </div>
+                        <div class="modal-footer border-0 pt-0">
+                            <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">
+                                Keep My Plan
+                            </button>
                             <button type="submit" class="btn btn-danger">
                                 Yes, Cancel Subscription
                             </button>
-                        </form>
-                    </div>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
     @endif
-
-    @push('script')
-        <script>
-            document.querySelectorAll('.submit-status').forEach(btn => {
-                btn.addEventListener('click', function () {
-                    const status = this.dataset.status;
-
-                    document.getElementById('statusInput').value = status;
-                    document.getElementById('statusForm').submit();
-                });
-            });
-        </script>
-    @endpush
 
 @endsection

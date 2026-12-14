@@ -71,9 +71,8 @@ class PlanService
         if ($plan->max_pos_invoices === -1)
             return true;
 
-        $used = Order::where('business_id', $businessId)
+        $used = $this->invoiceUsageQuery($sub, $businessId)
             ->where('type', 'pos_invoice')
-            ->where('created_at', '>=', $sub->countFrom())
             ->count();
 
         return $used < $plan->max_pos_invoices;
@@ -84,9 +83,8 @@ class PlanService
         if ($plan->max_digital_invoices === -1)
             return true;
 
-        $used = Order::where('business_id', $businessId)
+        $used = $this->invoiceUsageQuery($sub, $businessId)
             ->where('type', '!=', 'pos_invoice')
-            ->where('created_at', '>=', $sub->countFrom())
             ->count();
 
         return $used < $plan->max_digital_invoices;
@@ -105,8 +103,7 @@ class PlanService
             return 0;
         }
 
-        return Order::where('business_id', $businessId)
-            ->where('created_at', '>=', $sub->countFrom())
+        return $this->invoiceUsageQuery($sub, $businessId)
             ->count();
     }
 
@@ -122,9 +119,8 @@ class PlanService
             return 0;
         }
 
-        return Order::where('business_id', $businessId)
+        return $this->invoiceUsageQuery($sub, $businessId)
             ->where('type', 'pos_invoice')
-            ->where('created_at', '>=', $sub->countFrom())
             ->count();
     }
 
@@ -140,10 +136,36 @@ class PlanService
             return 0;
         }
 
-        return Order::where('business_id', $businessId)
+        return $this->invoiceUsageQuery($sub, $businessId)
             ->where('type', '!=', 'pos_invoice')
-            ->where('created_at', '>=', $sub->countFrom())
             ->count();
+    }
+
+    /** Count invoices explicitly linked to this subscription; use the timestamp
+     * cutoff only for any legacy rows that have not been attributed yet. */
+    private function invoiceUsageQuery(Subscription $sub, int $businessId)
+    {
+        // New invoices are tied to a subscription id. For legacy rows without
+        // that link, use the exact period timestamp so an invoice made earlier
+        // on the same day for the previous subscription is not counted here.
+        $legacyStart = $sub->current_period_start ?? $sub->usage_reset_at;
+        if ($sub->usage_reset_at && (!$legacyStart || $sub->usage_reset_at->gt($legacyStart))) {
+            $legacyStart = $sub->usage_reset_at;
+        }
+
+        return Order::where('business_id', $businessId)
+            ->where(function ($query) use ($sub, $legacyStart) {
+                $query->where('subscription_id', $sub->id)
+                    ->orWhere(function ($legacy) use ($sub, $legacyStart) {
+                        $legacy->whereNull('subscription_id');
+                        if ($legacyStart) {
+                            $legacy->where('created_at', '>=', $legacyStart);
+                        }
+                        if ($sub->current_period_end) {
+                            $legacy->where('created_at', '<=', $sub->current_period_end);
+                        }
+                    });
+            });
     }
 
 
@@ -182,7 +204,12 @@ class PlanService
     public function usageFor(?int $businessId = null): array
     {
         $businessId = $businessId ?? session('business_id');
-        $sub = $this->getSubscription($businessId);
+        // Usage history must remain visible for cancelled/expired plans too.
+        // getSubscription() intentionally returns only an active subscription for access checks.
+        $sub = Subscription::where('business_id', $businessId)
+            ->with('plan')
+            ->latest('id')
+            ->first();
 
         if (!$sub) {
             return [

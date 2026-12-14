@@ -64,6 +64,7 @@
                             <th>Business</th>
                             <th>Plan</th>
                             <th>Status</th>
+                            <th>Cancellation Reason</th>
                             <th>Period</th>
                             <th>Invoices (U / R)</th>
                             <th>Payment</th>
@@ -97,6 +98,32 @@
                 </div>
                 <div class="modal-footer">
                     <button class="btn btn-success">Activate</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {{-- Cancel with a required reason --}}
+    <div class="modal fade" id="cancelSubscriptionModal" tabindex="-1">
+        <div class="modal-dialog">
+            <form class="modal-content" method="POST" action="{{ route('backend.admin.subscription.update-status') }}">
+                @csrf
+                @method('PATCH')
+                <input type="hidden" name="subscription_id" id="cancel-subscription-id">
+                <input type="hidden" name="status" value="cancelled">
+                <input type="hidden" name="redirect_to" value="list">
+                <div class="modal-header">
+                    <h5 class="modal-title">Cancel subscription: <span id="cancel-business-name"></span></h5>
+                    <button type="button" class="close" data-dismiss="modal">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <label for="cancellation-reason">Cancellation reason</label>
+                    <textarea id="cancellation-reason" name="cancellation_reason" class="form-control"
+                        rows="4" maxlength="2000" required></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Keep subscription</button>
+                    <button type="submit" class="btn btn-danger">Cancel subscription</button>
                 </div>
             </form>
         </div>
@@ -137,6 +164,12 @@
                         name: 'status'
                     },
                     {
+                        data: 'cancellation_reason',
+                        name: 'cancellation_reason',
+                        orderable: false,
+                        defaultContent: '—'
+                    },
+                    {
                         data: 'period',
                         name: 'period',
                         orderable: false
@@ -164,7 +197,7 @@
                     },
                 ],
                 order: [
-                    [7, 'desc']
+                    [8, 'desc']
                 ], // Created column
                 pageLength: 25,
                 responsive: true,
@@ -188,6 +221,12 @@
                 if ($(this).data('plan-id')) {
                     $('#act-plan-id').val($(this).data('plan-id'));
                 }
+            });
+
+            $('#subscriptions-table').on('click', '.js-cancel-subscription', function() {
+                $('#cancel-subscription-id').val($(this).data('subscription-id'));
+                $('#cancel-business-name').text($(this).data('business-name'));
+                $('#cancellation-reason').val('');
             });
         });
     </script>

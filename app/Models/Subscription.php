@@ -17,6 +17,7 @@ class Subscription extends Model
         'starts_at',
         'ends_at',
         'status',
+        'cancellation_reason',
         'payment_status',
     ];
 
@@ -40,7 +41,17 @@ class Subscription extends Model
 
     public function countFrom(): Carbon
     {
-        return $this->usage_reset_at->gt($this->current_period_start) ? $this->usage_reset_at : $this->current_period_start;
+        if (
+            $this->usage_reset_at &&
+            $this->current_period_start &&
+            $this->usage_reset_at->gt($this->current_period_start)
+        ) {
+            return $this->usage_reset_at;
+        }
+
+        return ($this->current_period_start ?? $this->usage_reset_at ?? now())
+            ->copy()
+            ->startOfDay();
     }
 
     public function daysRemaining(): int
