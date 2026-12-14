@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Models\Subscription;
 
 use function PHPSTORM_META\map;
 
@@ -13,6 +14,7 @@ class Order extends Model
 
     protected $fillable = [
         'business_id',
+        'subscription_id',
         'invoice_number',
         'custom_invoice_number',
         'po_number',
@@ -88,6 +90,19 @@ class Order extends Model
     protected $casts = [
         'order_date' => 'date',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Order $order) {
+            if (!$order->subscription_id && $order->business_id) {
+                $order->subscription_id = Subscription::where('business_id', $order->business_id)
+                    ->where('status', 'active')
+                    ->where('current_period_end', '>', now())
+                    ->latest('id')
+                    ->value('id');
+            }
+        });
+    }
 
 
 }

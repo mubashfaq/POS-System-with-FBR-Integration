@@ -20,6 +20,11 @@ class SubscriptionController extends Controller
     public function index()
     {
         $businessId = session('business_id');
+        Subscription::where('business_id', $businessId)
+            ->where('status', 'active')
+            ->where('current_period_end', '<=', now())
+            ->update(['status' => 'expired']);
+
         $subscription = Subscription::where('business_id', $businessId)->latest('id')->first();
 
         try {
@@ -70,13 +75,32 @@ class SubscriptionController extends Controller
         return redirect()->route('backend.admin.subscription.index')->with('success', $result['message'])->with('warning', $result['warning']);
     }
 
-    public function cancel()
+    public function cancel(Request $request)
     {
+        $data = $request->validate([
+            'cancellation_reason' => 'required|string|max:2000',
+        ]);
+
         $business = auth()->user()->businesses()->where('businesses.id', session('business_id'))->firstOrFail();
+        $activeSubscriptions = Subscription::where('business_id', $business->id)
+            ->where('status', 'active');
 
-        $this->planService->getSubscription($business->id)?->update(['status' => 'cancelled']);
+        if (!$activeSubscriptions->exists()) {
+            return redirect()->route('backend.admin.subscription.index')
+                ->with('info', 'There is no active subscription to cancel.');
+        }
 
-        return redirect()->route('backend.admin.subscription.cancelled');
+        DB::transaction(function () use ($business, $data) {
+            Subscription::where('business_id', $business->id)
+                ->where('status', 'active')
+                ->update([
+                    'status' => 'cancelled',
+                    'cancellation_reason' => $data['cancellation_reason'],
+                ]);
+        });
+
+        return redirect()->route('backend.admin.subscription.index')
+            ->with('success', 'Subscription cancelled.');
     }
 
     public function updateStatus(Request $request)
@@ -87,17 +111,35 @@ class SubscriptionController extends Controller
 
         $request->validate([
             'subscription_id' => 'required|exists:subscriptions,id',
-            'status' => 'required|in:active,cancelled,expired',
+            'status' => 'required|in:active,cancelled',
+            'cancellation_reason' => 'required_if:status,cancelled|nullable|string|max:2000',
         ]);
 
         $subscription = Subscription::findOrFail($request->subscription_id);
 
         if ($request->status === 'active') {
-            // Reactivation creates a NEW row (new period: now → +1 month)
+            // Reactivation starts a new billing period.
             $this->startSubscription($subscription->business_id, $subscription->plan);
             $message = 'Subscription activated (new period started).';
         } else {
-            $subscription->update(['status' => $request->status]);
+            DB::transaction(function () use ($subscription, $request) {
+                // Older activations may have left multiple active rows for one business.
+                Subscription::where('business_id', $subscription->business_id)
+                    ->where('status', 'active')
+                    ->update([
+                        'status' => $request->status,
+                        'cancellation_reason' => $request->status === 'cancelled'
+                            ? $request->cancellation_reason
+                            : null,
+                    ]);
+
+                $subscription->update([
+                    'status' => $request->status,
+                    'cancellation_reason' => $request->status === 'cancelled'
+                        ? $request->cancellation_reason
+                        : null,
+                ]);
+            });
             $message = 'Subscription status updated to ' . $request->status;
         }
 
@@ -107,9 +149,6 @@ class SubscriptionController extends Controller
 
         if ($request->status === 'cancelled') {
             return redirect()->route('backend.admin.subscription.cancelled')->with('success', 'Subscription cancelled');
-        }
-        if ($request->status === 'expired') {
-            return redirect()->route('backend.admin.subscription.expired')->with('success', 'Subscription expired');
         }
         return back()->with('success', 'Subscription activated');
     }
@@ -182,6 +221,7 @@ class SubscriptionController extends Controller
                     'subscriptions.id as subscription_id',
                     'subscriptions.plan_id',
                     'subscriptions.status',
+                    'subscriptions.cancellation_reason',
                     'subscriptions.payment_status',
                     'subscriptions.current_period_start',
                     'subscriptions.current_period_end',
@@ -232,6 +272,12 @@ class SubscriptionController extends Controller
                     return '<span class="badge ' . ($map[$d->status] ?? 'bg-secondary') . '">' . ucfirst($d->status) . '</span>';
                 })
 
+                ->addColumn('cancellation_reason', function ($d) {
+                    return $d->status === 'cancelled' && filled($d->cancellation_reason)
+                        ? '<span title="' . e($d->cancellation_reason) . '">' . e(mb_strimwidth($d->cancellation_reason, 0, 90, '…')) . '</span>'
+                        : '<span class="text-muted">—</span>';
+                })
+
                 ->addColumn('period', function ($d) {
                     if (!$d->subscription_id) {
                         return '—';
@@ -270,7 +316,7 @@ class SubscriptionController extends Controller
                     : '—')
 
                 ->addColumn('action', fn($d) => $this->actionMenu($d))
-                ->rawColumns(['business', 'plan', 'status', 'period', 'usage', 'payment', 'action'])
+                ->rawColumns(['business', 'plan', 'status', 'cancellation_reason', 'period', 'usage', 'payment', 'action'])
                 ->make(true);
         }
 
@@ -280,9 +326,7 @@ class SubscriptionController extends Controller
         return view('backend.subscriptions.list', compact('plans', 'statuses'));
     }
 
-    /**
-     * Always creates a NEW subscription row.
-     */
+    /** Always creates a NEW subscription row. */
     private function startSubscription(int $businessId, Plan $plan): Subscription
     {
         return DB::transaction(function () use ($businessId, $plan) {
@@ -291,7 +335,7 @@ class SubscriptionController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            if ($latest && $latest->status === 'active' && $latest->current_period_end->isFuture()) {
+            if ($latest && $latest->status === 'active' && $latest->current_period_end?->isFuture()) {
                 abort(422, 'This business already has an active subscription.');
             }
 
@@ -316,8 +360,11 @@ class SubscriptionController extends Controller
         $items = '';
 
         if ($d->status === 'active') {
-            $items .= $this->statusForm($d, 'cancelled', 'Cancel', 'fa-ban', 'text-warning');
-            $items .= $this->statusForm($d, 'expired', 'Expire', 'fa-clock', 'text-danger');
+            $items .= '<button type="button" class="dropdown-item js-cancel-subscription"
+                    data-toggle="modal" data-target="#cancelSubscriptionModal"
+                    data-subscription-id="' . $d->subscription_id . '"
+                    data-business-name="' . e($d->business_name) . '">
+                    <i class="fas fa-ban text-warning mr-1"></i> Cancel</button>';
         } else {
             // cancelled / expired / no subscription → creates a NEW row
             $label = $d->subscription_id ? 'Activate (new period)' : 'Assign plan';
@@ -348,17 +395,4 @@ class SubscriptionController extends Controller
         </div>';
     }
 
-    private function statusForm($d, string $status, string $label, string $icon, string $color): string
-    {
-        return '
-        <form action="' . route('backend.admin.subscription.update-status') . '" method="POST">
-            ' . csrf_field() . method_field('PATCH') . '
-            <input type="hidden" name="subscription_id" value="' . $d->subscription_id . '">
-            <input type="hidden" name="status" value="' . $status . '">
-            <input type="hidden" name="redirect_to" value="list">
-            <button type="submit" class="dropdown-item">
-                <i class="fas ' . $icon . ' ' . $color . ' mr-1"></i> ' . $label . '
-            </button>
-        </form>';
-    }
 }
