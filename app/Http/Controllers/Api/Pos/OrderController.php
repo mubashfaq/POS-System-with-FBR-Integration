@@ -11,24 +11,30 @@ use App\Models\OrderLog;
 use App\Models\Product;
 use App\Models\PurchaseItem;
 use App\Services\Pos\OrderLineCalculator;
+use App\Services\UomConverter;
+use App\Models\PosCart;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use App\Services\FbrTokenService;
 use App\Services\DuplicateOrderService;
 use App\Exceptions\{FbrRejectedException, InsufficientStockException};
 use App\Services\Pos\PosOrderService;
+use App\Services\Pos\FifoStockService;
+use App\Trait\HandlesDigitalInvoice;
 
 class OrderController extends Controller
 {
+    use HandlesDigitalInvoice;
+
     protected $duplicateOrderService;
 
     public function __construct(
         DuplicateOrderService $duplicateOrderService,
         private PosOrderService $orders,
-        private OrderLineCalculator $calculator
+        private OrderLineCalculator $calculator,
+        private FifoStockService $stockService   // new
     ) {
         $this->duplicateOrderService = $duplicateOrderService;
     }
@@ -170,7 +176,7 @@ class OrderController extends Controller
         $data = $request->validate([
             'business_id' => ['required', 'integer', 'exists:businesses,id'],
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'user_id' => ['nullable','integer'],
+            'user_id' => ['nullable', 'integer'],
             'order_date' => ['required', 'date_format:Y-m-d'],
             'order_stage' => ['nullable', 'in:draft,submitted'],
             'order_discount' => ['nullable', 'numeric', 'min:0'],
@@ -183,9 +189,7 @@ class OrderController extends Controller
 
         $data['order_stage'] = 'submitted';
         $data['is_fbr_enabled'] = true;
-        $userId = isset($data['user_id'])
-        ? (int) $data['user_id']
-        : (int) (auth()->id() ?? 0);
+        $userId = isset($data['user_id']) ? (int) $data['user_id'] : (int) (auth()->id() ?? 0);
 
         // ✅ Date validation: cannot be future, cannot be older than 7 days
         $orderDate = Carbon::createFromFormat('Y-m-d', $data['order_date'])->startOfDay();
@@ -408,34 +412,34 @@ class OrderController extends Controller
     //     ], 200);
     // }
 
-    public function store(Request $request){
+    public function store(Request $request)
+    {
         Log::info('MOBILE ORDER RAW', [
-            'url'     => $request->fullUrl(),
-            'method'  => $request->method(),
+            'url' => $request->fullUrl(),
+            'method' => $request->method(),
             'user_id' => auth()->id(),
             'business_id_attr' => optional($request->attributes->get('business'))->id,
             'headers' => [
-                'content-type'  => $request->header('Content-Type'),
+                'content-type' => $request->header('Content-Type'),
                 'x-business-id' => $request->header('X-Business-Id'),
-                'user-agent'    => $request->header('User-Agent'),
+                'user-agent' => $request->header('User-Agent'),
             ],
-            'body'    => $request->all(),
+            'body' => $request->all(),
         ]);
-        
-        
-        
+
+
         try {
             // mobile "price" bhejta hai -> usay price_override bana do
-        if (is_array($request->input('items'))) {
-            $items = collect($request->input('items'))->map(function ($i) {
-                if (is_array($i) && !isset($i['price_override']) && isset($i['price'])) {
-                    $i['price_override'] = $i['price'];
-                }
-                return $i;
-            })->all();
+            if (is_array($request->input('items'))) {
+                $items = collect($request->input('items'))->map(function ($i) {
+                    if (is_array($i) && !isset($i['price_override']) && isset($i['price'])) {
+                        $i['price_override'] = $i['price'];
+                    }
+                    return $i;
+                })->all();
 
-            $request->merge(['items' => $items]);
-        }
+                $request->merge(['items' => $items]);
+            }
             $data = $request->validate([
                 'customer_id' => ['required', 'integer', 'exists:customers,id'],
                 'order_date' => ['nullable', 'date_format:Y-m-d'],
@@ -448,7 +452,7 @@ class OrderController extends Controller
                 'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
                 'items.*.purchase_item_id' => ['nullable', 'integer', 'exists:purchase_items,id'],
                 'items.*.price_override' => ['nullable', 'numeric', 'min:0'],
-                'items.*.price'          => ['nullable', 'numeric', 'min:0'],
+                'items.*.price' => ['nullable', 'numeric', 'min:0'],
                 'items.*.product_variation_id' => ['nullable', 'integer', 'exists:product_variations,id'],
                 'items.*.packing_id' => ['nullable', 'integer'],
                 'items.*.qty_unit_id' => ['nullable', 'integer', 'required_with:items.*.packing_id'],
@@ -468,7 +472,7 @@ class OrderController extends Controller
         }
 
         // customer isi business ka hona chahiye
-        $customerExists = \App\Models\Customer::where('business_id', $business->id)
+        $customerExists = Customer::where('business_id', $business->id)
             ->where('id', $data['customer_id'])
             ->exists();
 
@@ -575,455 +579,336 @@ class OrderController extends Controller
 
     public function storeDigital(Request $request)
     {
-        $request->validate([
-            'customer_id' => ['required', 'exists:customers,id', 'integer'],
-            'order_discount' => ['nullable', 'numeric', 'min:0'],
-            'paid' => ['nullable', 'numeric', 'min:0'],
-
-            // NEW
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.product_id' => ['required', 'exists:products,id', 'integer'],
-            'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
-            'items.*.purchase_item_id' => ['nullable', 'exists:purchase_items,id', 'integer'],
-            'items.*.price_override' => ['nullable', 'numeric', 'min:0'],
-        ]);
-
-        $businessId = $request->attributes->get('business')->id;
+        $businessId = $request->attributes->get('business')?->id;
 
         if (!$businessId) {
             return response()->json(['error' => 'No business selected'], 422);
         }
+
+        session(['business_id' => $businessId]);
+
+        // Keep old API clients working: no date means today, no stage means submit to FBR
+        $request->mergeIfMissing([
+            'orderDate' => now()->format('Y-m-d'),
+            'order_stage' => 'submitted',
+        ]);
+
+        $request->validate([
+            'customer_id' => ['required', 'integer', 'exists:customers,id'],
+            'order_discount' => ['nullable', 'numeric', 'min:0'],
+            'paid' => ['nullable', 'numeric', 'min:0'],
+            'orderDate' => ['required', 'date_format:Y-m-d'],
+            'order_stage' => ['required', 'in:draft,submitted'],
+
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
+            'items.*.purchase_item_id' => ['nullable', 'integer', 'exists:purchase_items,id'],
+            'items.*.price_override' => ['nullable', 'numeric', 'min:0'],
+
+            // optional, same features as the web cart
+            'items.*.product_variation_id' => ['nullable', 'integer'],
+            'items.*.packing_id' => ['nullable', 'integer'],
+            'items.*.qty_unit_id' => ['nullable', 'integer', 'required_with:items.*.packing_id'],
+            'items.*.entered_unit_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.custom_fields' => ['nullable', 'array'],
+        ]);
+
+        $invoiceData = $this->validateCustomInvoiceNumber($request);
 
         $qtyVal = \App\Models\quantity_validation::where('business_id', $businessId)->first();
         $isStockEnforced = $qtyVal && $qtyVal->product_quantity_validation === 'disabled';
 
         $customer = Customer::find($request->customer_id);
 
+        /* ================= BUILD CART-LIKE OBJECTS ================= */
+        $items = collect($request->items);
 
-        //  Request items ko cart jaisi collection mein convert karo
-        $itemsInput = collect($request->items);
+        $products = Product::whereIn('id', $items->pluck('product_id'))->get()->keyBy('id');
+        $purchaseItems = PurchaseItem::whereIn('id', $items->pluck('purchase_item_id')->filter())->get()->keyBy('id');
+        $variations = (new PosCart)->variation()->getRelated()->newQuery()
+            ->with('values')
+            ->whereIn('id', $items->pluck('product_variation_id')->filter())
+            ->get()
+            ->keyBy('id');
 
-        $productIds = $itemsInput->pluck('product_id')->toArray();
-        $purchaseItemIds = $itemsInput->pluck('purchase_item_id')->filter()->toArray();
+        $carts = $items->values()->map(function ($item, $index) use ($products, $purchaseItems, $variations) {
+            $variationId = $item['product_variation_id'] ?? null;
+            $purchaseItemId = $item['purchase_item_id'] ?? null;
 
-        // Eager load - N+1 avoid karne ke liye
-        $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
-        $purchaseItems = PurchaseItem::whereIn('id', $purchaseItemIds)->get()->keyBy('id');
-
-        // Cart jaisi collection banao
-        $carts = $itemsInput->map(function ($item) use ($products, $purchaseItems) {
-            $obj = new \stdClass();
-            $obj->product = $products[$item['product_id']] ?? null;
-            $obj->quantity = $item['quantity'];
-            $obj->purchase_item_id = $item['purchase_item_id'] ?? null;
-            $obj->purchaseItem = isset($item['purchase_item_id'])
-                ? ($purchaseItems[$item['purchase_item_id']] ?? null)
-                : null;
-            $obj->price_override = $item['price_override'] ?? null;
-            return $obj;
+            return (object) [
+                'id' => $index + 1,
+                'product_id' => (int) $item['product_id'],
+                'product' => $products->get($item['product_id']),
+                'quantity' => (float) $item['quantity'],
+                'entered_qty' => (float) $item['quantity'], // in the packing unit, if packing_id is sent
+                'packing_id' => $item['packing_id'] ?? null,
+                'qty_unit_id' => $item['qty_unit_id'] ?? null,
+                'entered_unit_price' => $item['entered_unit_price'] ?? null,
+                'price_override' => $item['price_override'] ?? null,
+                'purchase_item_id' => $purchaseItemId,
+                'purchaseItem' => $purchaseItemId ? $purchaseItems->get($purchaseItemId) : null,
+                'product_variation_id' => $variationId,
+                'variation' => $variationId ? $variations->get($variationId) : null,
+                'custom_fields' => $item['custom_fields'] ?? [],
+            ];
         });
 
-        // Validate products exist
-        if ($carts->contains(fn($c) => is_null($c->product))) {
-            return response()->json(['error' => 'One or more products not found'], 422);
+        foreach ($carts as $cart) {
+            if (!$cart->product) {
+                return response()->json(['error' => 'One or more products not found'], 422);
+            }
+            if ($cart->purchaseItem && (int) $cart->purchaseItem->product_id !== $cart->product_id) {
+                return response()->json(['error' => "Batch does not belong to product: {$cart->product->name}"], 422);
+            }
+            if ($cart->product_variation_id && !$cart->variation) {
+                return response()->json(['error' => "Variation not found for product: {$cart->product->name}"], 422);
+            }
         }
 
         /* ================= DUPLICATE CHECK ================= */
         if ($request->check_duplicate) {
+            $duplicate = Order::where('customer_id', $request->customer_id)->where('business_id', $businessId)
+                ->whereHas('products', fn($q) => $q->whereIn('product_id', $carts->pluck('product_id')))->exists();
 
-            $cartProductIds = $carts->pluck('product.id')->toArray();
-
-            $duplicateOrder = Order::where('customer_id', $request->customer_id)
-                ->where('business_id', $businessId)
-                ->whereHas('products', function ($q) use ($cartProductIds) {
-                    $q->whereIn('product_id', $cartProductIds);
-                })
-                ->first();
-
-            if ($duplicateOrder) {
-                return response()->json([
-                    'duplicate' => true,
-                    'message' => 'Same order already exists. Do you want to create it again?',
-                ]);
-            }
-
-            return response()->json(['duplicate' => false]);
+            return response()->json($duplicate
+                ? ['duplicate' => true, 'message' => 'Same order already exists. Do you want to create it again?']
+                : ['duplicate' => false]);
         }
+
+        $userId = auth()->id();
+
+        // $businessId is passed in case your service accepts it (PHP ignores it otherwise)
+        $invoiceEnvironment = FbrTokenService::getURLEnvironment($businessId);
+        $isFbrEnabled = FbrTokenService::isIntegrationEnabled($businessId);
 
         /* ================= ORDER TRANSACTION ================= */
         DB::beginTransaction();
 
-        $counter = BusinessCounter::lockForUpdate()
-            ->firstOrCreate(
+        try {
+            $counter = BusinessCounter::lockForUpdate()->firstOrCreate(
                 ['business_id' => $businessId],
                 ['last_invoice_number' => 0]
             );
+            $counter->increment('last_invoice_number');
 
-        $counter->increment('last_invoice_number');
-
-        $invoiceNumber = $counter->last_invoice_number;
-
-        $order = Order::create([
-            'customer_id' => $request->customer_id,
-            'user_id' => auth()->id(),
-            'business_id' => $businessId,
-            'invoice_number' => $invoiceNumber,
-        ]);
-
-        $totalAmountOrder = 0;
-        $totalSaleTax = 0;
-        $totalFurtherTax = 0;
-        $orderDiscount = $request->order_discount ?? 0;
-
-
-        foreach ($carts as $cart) {
-            $product = $cart->product;
-
-            // Use price_override if exists
-            $unitPrice = $cart->price_override ?? $product->discounted_price;
-            $qty = $cart->quantity;
-            $lineTotal = round($unitPrice * $qty, 2);
-            $subTotal = round($unitPrice * $qty, 2);
-            $discount = round(($product->price - $unitPrice) * $qty, 2);
-
-            // FURTHER TAX (NEW)
-            $rateText = trim($product->rate_of_tax);
-            $furtherTax = 0;
-
-            if (str_ends_with($rateText, '%')) {
-                $rate = floatval(str_replace('%', '', $rateText));
-                $valueExTax = round($lineTotal, 2);
-                $salesTax = round($valueExTax * ($rate / 100), 2);
-
-                if ($customer->is_registered && strtolower($customer->is_registered) === 'unregistered' && $product->sale_type != '3rd Schedule Goods') {
-                    $furtherTax = round($valueExTax * (4 / 100), 2);
-                } else {
-                    $furtherTax = 0;
-                }
-            } else {
-                $ratePerUnit = floatval(preg_replace('/[^0-9.]/', '', $rateText));
-                $salesTax = round($ratePerUnit * $qty, 2);
-                $valueExTax = round($lineTotal, 2);
-
-                if ($customer->is_registered && strtolower($customer->is_registered) === 'unregistered' && $product->sale_type != '3rd Schedule Goods') {
-                    $furtherTax = round($valueExTax * (4 / 100), 2);
-                } else {
-                    $furtherTax = 0;
-                }
-            }
-
-            //  FINAL TOTAL = line total + further tax
-            $finalTotal = round($lineTotal + $salesTax + $furtherTax, 2);
-
-            $totalAmountOrder += $finalTotal;
-            $totalSaleTax += $salesTax;
-            $totalFurtherTax += $furtherTax;
-            $order->products()->create([
-                'quantity' => $cart->quantity,
-                'price' => $unitPrice,
-                'purchase_price' => $cart->purchaseItem ? $cart->purchaseItem->purchase_price : $product->purchase_price,
-                'sub_total' => $subTotal,
-                'discount' => $discount,
-                'tax_rate' => $rateText,
-                'sale_tax' => $salesTax,
-                'further_tax' => $furtherTax,
-                'total' => $finalTotal,
-                'product_id' => $product->id,
-                'purchase_item_id' => $cart->purchase_item_id,
+            $order = Order::create([
+                'customer_id' => $request->customer_id,
+                'user_id' => $userId,
+                'business_id' => $businessId,
+                'invoice_number' => $counter->last_invoice_number,
+                'note' => $request->note,
+                'order_date' => $request->orderDate,
+                'custom_invoice_number' => $invoiceData['custom_invoice_number'] ?? null,
+                'po_number' => $request->po_number,
+                'invoice_environment' => $invoiceEnvironment,
+                'fbr_integration_enabled' => $isFbrEnabled,
+                'order_stage' => 'draft',
             ]);
 
-            // ── BATCH: frontend ne purchase_item_id diya ──
-            if ($cart->purchase_item_id && $cart->purchaseItem) {
-                $cart->purchaseItem->decrement('remaining_qty', $qty);
+            $totalAmount = 0;
+            $totalSaleTax = 0;
+            $totalFurtherTax = 0;
+            $totalCustomerTax = 0;
+            $orderDiscount = $request->order_discount ?? 0;
 
-                // ── FIFO: purchase_item_id null hai, oldest batches se consume karo ──
-            } else {
-                $qtyToConsume = $qty; // ✅ alag variable FIFO ke liye
+            foreach ($carts as $cart) {
+                $product = $cart->product;
+                $factor = 1.0;
+                $packingId = $qtyUnitId = null;
+                $basePrice = $cart->price_override ?? $cart->variation?->price ?? $product->discounted_price;
 
-                $purchaseItems = PurchaseItem::where('product_id', $product->id)
-                    ->where('remaining_qty', '>', 0)
-                    ->orderBy('created_at', 'asc')
-                    ->lockForUpdate()
-                    ->get();
-
-                $lastProcessedPi = null;
-                foreach ($purchaseItems as $pi) {
-                    if ($qtyToConsume <= 0)
-                        break;
-
-                    $consume = min($pi->remaining_qty, $qtyToConsume);
-                    $pi->decrement('remaining_qty', $consume);
-                    $qtyToConsume -= $consume;
-                    $lastProcessedPi = $pi;
-                }
-
-                if ($qtyToConsume > 0) {
-                    if ($isStockEnforced) {
-                        DB::rollBack();
-                        return response()->json([
-                            'error' => "Insufficient stock for product: {$product->name}"
-                        ], 422);
-                    } else {
-                        if ($lastProcessedPi) {
-                            $lastProcessedPi->decrement('remaining_qty', $qtyToConsume);
-                        } else {
-                            $latestBatch = PurchaseItem::where('product_id', $product->id)
-                                ->orderBy('created_at', 'desc')
-                                ->first();
-                            if ($latestBatch) {
-                                $latestBatch->decrement('remaining_qty', $qtyToConsume);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Product total qty decrement (dono cases mein)
-            $product->decrement('quantity', $qty);
-            $product->save();
-        }
-
-        $total = $totalAmountOrder - $orderDiscount;
-        if ($request->paid > $total) {
-            DB::rollBack();
-            return response()->json([
-                'error' => 'Paid amount cannot be greater than the order total.',
-                'total' => round($total, 2),
-                'paid' => $request->paid,
-            ], 422);
-        }
-        $due = $total - ($request->paid ?? 0);
-
-        $order->update([
-            'sub_total' => $totalAmountOrder,
-            'discount' => $orderDiscount,
-            'total_sale_tax' => round($totalSaleTax, 2),
-            'total_further_tax' => round($totalFurtherTax, 2),
-            'paid' => $request->paid,
-            'total' => round($total, 2),
-            'due' => round($due, 2),
-            'status' => round($due, 2) <= 0,
-        ]);
-
-        /* ================= FBR ITEMS ================= */
-        $fbrItems = [];
-        $furtherTax = 0;
-        $lineTotal = 0;
-        foreach ($carts as $cart) {
-            $product = $cart->product;
-
-
-            $qty = round($cart->quantity, 2);
-            $unitPrice = $cart->price_override ?? $product->discounted_price;
-            $lineTotal = round($unitPrice * $qty, 2);
-
-            $rateText = trim($product->rate_of_tax);
-
-            if (str_ends_with($rateText, '%')) {
-                $rate = floatval(str_replace('%', '', $rateText));
-                $valueExTax = $lineTotal;
-                $salesTax = round($valueExTax * ($rate / 100), 2);
-
-                if ($customer->is_registered && strtolower($customer->is_registered) === 'unregistered' && $product->sale_type != '3rd Schedule Goods') {
-                    $furtherTax = round($valueExTax * (4 / 100), 2);
-
+                if ($cart->packing_id) {
+                    UomConverter::assertPackingMatchesProduct((int) $cart->packing_id, $product);
+                    $entered = $cart->entered_qty;
+                    $converted = UomConverter::toBase((int) $cart->packing_id, (int) $cart->qty_unit_id, $entered, $product->id);
+                    $factor = $converted['factor'];
+                    $qty = $converted['total_base'];
+                    $packingId = (int) $cart->packing_id;
+                    $qtyUnitId = (int) $cart->qty_unit_id;
+                    $unitPrice = $cart->entered_unit_price ?? ($basePrice * $factor);
                 } else {
-                    $furtherTax = 0;
+                    $entered = $qty = $cart->quantity;
+                    $unitPrice = $basePrice;
                 }
 
-            } else {
-                $ratePerUnit = floatval(preg_replace('/[^0-9.]/', '', $rateText));
-                $salesTax = round($ratePerUnit * $qty, 2);
-                $valueExTax = $lineTotal;
+                $tax = $this->calculateItemTax($product, $customer, $unitPrice, $entered, $qty);
+                $finalTotal = round($tax['lineTotal'] + $tax['salesTax'] + $tax['furtherTax'], 2);
 
-                if ($customer->is_registered && strtolower($customer->is_registered) === 'unregistered' && $product->sale_type != '3rd Schedule Goods') {
-                    $furtherTax = round($valueExTax * (4 / 100), 2);
+                $customerTaxRate = match ($customer->customer_tax_type) {
+                    'retailer' => 0.005,
+                    'distributor' => 0.01,
+                    default => 0,
+                };
+                $customerTax = round($finalTotal * $customerTaxRate, 2);
 
-                } else {
-                    $furtherTax = 0;
+                $totalAmount += $finalTotal;
+                $totalSaleTax += $tax['salesTax'];
+                $totalFurtherTax += $tax['furtherTax'];
+                $totalCustomerTax += $customerTax;
+
+                try {
+                    $allocations = $this->stockService->consume(
+                        $product,
+                        $qty,
+                        $isStockEnforced,
+                        $cart->purchase_item_id,
+                        $cart->product_variation_id
+                    );
+                } catch (InsufficientStockException $e) {
+                    DB::rollBack();
+                    return response()->json(['error' => "Insufficient stock for product: {$product->name}"], 422);
                 }
-            }
 
-            $fbrItems[] = [
-                "hsCode" => $product->hsCode,
-                "productDescription" => $product->name,
-                "rate" => $rateText,
-                "uoM" => $product->uom,
+                $customFields = $cart->custom_fields;
+                $customFields['batch_allocations'] = $allocations;
 
-                // FLOAT banane ke liye (1.0, 50.0)
-                "quantity" => number_format((float) $qty, 2, '.', ''),
-                "totalValues" => number_format(($lineTotal + $salesTax + $furtherTax), 2, '.', ''),
-                // "valueSalesExcludingST" => number_format((float) $valueExTax , 2),
-                "valueSalesExcludingST" => number_format((float) $valueExTax, 2, '.', ''),
-                "fixedNotifiedValueOrRetailPrice" => number_format((float) $product->price, 2, '.', ''),
-                "salesTaxApplicable" => number_format((float) $salesTax, 2, '.', ''),
-
-                "salesTaxWithheldAtSource" => 0,
-                "extraTax" => 0,
-                "furtherTax" => number_format((float) $furtherTax, 2, '.', ''),
-
-                // NULL handling
-                "sroScheduleNo" => $product->sro_schedule ?: null,
-                "fedPayable" => 0,
-                "discount" => 0,
-                "saleType" => $product->sale_type,
-                "sroItemSerialNo" => $product->sro_item ?: null
-            ];
-        }
-
-        $customer = Customer::find($request->customer_id);
-        $business = Business::find($businessId);
-
-        $buyerRegType = null;
-
-        if (strtolower($customer->is_registered) === 'registered') {
-            $buyerRegType = 'Registered';
-            $SN = "SN001";
-        } else {
-            $buyerRegType = 'Unregistered';
-            $SN = "SN002";
-
-        }
-
-
-        $fbrPayload = [
-            "buyerRegistrationType" => $buyerRegType,
-            "invoiceType" => "Sale Invoice",
-            "invoiceDate" => now('UTC')->format('Y-m-d'),
-            "sellerNTNCNIC" => $business->ntn,
-            "sellerBusinessName" => $business->business_name,
-            "sellerProvince" => strtolower($business->state), // punjab
-            "sellerAddress" => $business->address ?: null,
-            "buyerNTNCNIC" => $customer->ntn_cnic,
-            "buyerBusinessName" => $customer->name,
-            "buyerProvince" => $customer->province,
-            "buyerAddress" => $customer->address,
-            "invoiceRefNo" => "INV-" . $order->business_id . "-" . str_pad($order->invoice_number, 4, '0', STR_PAD_LEFT),
-            "scenarioId" => $SN,
-            "items" => $fbrItems
-        ];
-        Log::info('FBR Payload', [
-            'order_id' => $order->id ?? null,
-            'payload' => $fbrPayload
-        ]);
-
-
-        // Check if FBR integration is disabled
-        if (!FbrTokenService::isIntegrationEnabled($businessId)) {
-
-            DB::commit();
-
-            return response()->json([
-                'message' => 'Order completed successfully (FBR Not Integrated)',
-                'order' => $order,
-            ], 200);
-        } else {
-
-            /* ================= FBR API CALL ================= */
-            Log::info('FBR Payload', [
-                'order_id' => $order->id ?? null,
-                'payload' => $fbrPayload
-            ]);
-
-
-            $tokens = FbrTokenService::getToken();
-            if (is_array($tokens)) {
-                $token = $tokens['digital_token'];
-            } else {
-                $token = $tokens;
-            }
-
-            try {
-                $response = Http::withOptions([
-                    'timeout' => 2420,
-                    'connect_timeout' => 2420,
-                ])->withHeaders([
-                            'Authorization' => "Bearer $token",
-                            'Content-Type' => 'application/json',
-                            'Accept-Encoding' => 'gzip, deflate, br',
-                            'Accept' => '*/*'
-                        ])->withBody(json_encode($fbrPayload), 'application/json')
-                    ->post('https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata');
-
-            } catch (\Illuminate\Http\Client\ConnectionException $e) {
-                info('Connection Exception: ' . $e->getMessage());
-            }
-            $body = $response->body();
-
-            // fix FBR invalid JSON (trailing comma)
-            $cleanBody = preg_replace('/,\s*([}\]])/', '$1', $body);
-
-            $responseJson = json_decode($cleanBody, true);
-
-
-
-
-            $statusCode = data_get($responseJson, 'validationResponse.statusCode');
-            $errorCode = data_get($responseJson, 'validationResponse.errorCode');
-
-
-            $errorMessage = data_get($responseJson, 'validationResponse.error')
-                ?? data_get($responseJson, 'error');
-
-            /* ================= SAVE API STATUS & LOGS (NO ROLLBACK) ================= */
-            Order::where('id', $order->id)->update([
-                'api_status' => $response->status(),
-                'error_code' => $errorCode,
-                'error_message' => $errorMessage,
-                'api_message' => $response->ok(),
-            ]);
-
-
-            /* ================= FINAL DECISION ================= */
-            if ($statusCode != "00") {
-
-                DB::rollBack();
-
-                return response()->json([
-                    'error' => 'FBR validation failed',
-                    'error_code' => $errorCode,
-                    'error_message' => $errorMessage,
-                    'fbr_api_response' => $responseJson,
+                $order->products()->create([
+                    'quantity' => $qty,
+                    'entered_qty' => $entered,
+                    'unit_price' => $unitPrice,
+                    'packing_id' => $packingId,
+                    'qty_unit_id' => $qtyUnitId,
+                    'base_qty_factor' => $factor,
+                    'hsCode' => $product->hsCode,
+                    'uom' => $product->uom,
+                    'price' => UomConverter::priceToBase($unitPrice, $factor),
+                    'purchase_price' => $this->calculateWeightedCost(
+                        $allocations,
+                        (float) ($cart->purchaseItem?->purchase_price ?? $product->purchase_price)
+                    ),
+                    'sub_total' => round($unitPrice * $entered, 2),
+                    'discount' => round(($product->price * $factor - $unitPrice) * $entered, 2),
+                    'tax_rate' => $tax['rateText'],
+                    'sale_tax' => $tax['salesTax'],
+                    'customer_tax' => $customerTax,
+                    'further_tax' => $tax['furtherTax'],
+                    'total' => $finalTotal,
+                    'custom_fields' => $customFields,
+                    'product_id' => $product->id,
+                    'product_variation_id' => $cart->product_variation_id,
+                    'purchase_item_id' => $allocations[0]['purchase_item_id'] ?? $cart->purchase_item_id,
+                    'is_accessory' => false,
                 ]);
             }
 
+            $total = round($totalAmount - $orderDiscount, 2);
+            $paid = $request->paid ?? 0;
 
-            DB::commit();
-            try {
-                $post_api_response = Http::withOptions([
-                    'timeout' => 2420,
-                    'connect_timeout' => 2420,
-
-                ])->withHeaders([
-                            'Authorization' => "Bearer $token",
-                            'Content-Type' => 'application/json',
-                            'Accept-Encoding' => 'gzip, deflate, br',
-                            'Accept' => '*/*'
-                        ])->withBody(json_encode($fbrPayload), 'application/json')
-                    ->post("https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata");
-
-            } catch (\Illuminate\Http\Client\ConnectionException $e) {
-                info('Connection Exception: ' . $e->getMessage());
+            if ($paid > $total) {
+                DB::rollBack();
+                return response()->json([
+                    'error' => 'Paid amount cannot be greater than the order total.',
+                    'total' => $total,
+                    'paid' => $paid,
+                ], 422);
             }
+            $due = round($total - $paid, 2);
 
-            $postResponseJson = $post_api_response->json();
-
-
-            $fbr_invoice_number = data_get($postResponseJson, 'invoiceNumber');
-
-            /* ================= SAVE API STATUS & LOGS (NO ROLLBACK) ================= */
-            Order::where('id', $order->id)->update([
-                'fbr_invoice_no' => $fbr_invoice_number,
+            $order->update([
+                'sub_total' => $totalAmount,
+                'discount' => $orderDiscount,
+                'total_sale_tax' => round($totalSaleTax, 2),
+                'total_customer_tax' => round($totalCustomerTax, 2),
+                'total_further_tax' => round($totalFurtherTax, 2),
+                'paid' => $paid,
+                'paid_with_advance_tax' => $paid,
+                'total' => $total,
+                'total_with_advance_tax' => round($total + $totalCustomerTax, 2),
+                'due' => $due,
+                'due_with_advance_tax' => round($due + $totalCustomerTax, 2),
+                'status' => $due <= 0,
+                'type' => 'digital_invoice',
             ]);
 
+            /* ================= DRAFT OR FBR DISABLED ================= */
+            if ($request->order_stage === 'draft' || !$isFbrEnabled) {
+                $order->update(['order_stage' => $request->order_stage]);
+                DB::commit();
 
-            return response()->json([
-                'message' => 'Order completed successfully!',
-                'fbr_payload_sent' => $fbrPayload,
-                'fbr_api_response' => $responseJson,
-                'order' => $order
-            ], 200);
+                return response()->json([
+                    'message' => $request->order_stage === 'draft'
+                        ? 'Order saved as draft'
+                        : 'Order completed successfully (FBR Not Integrated)',
+                    'order' => $order,
+                ], 200);
+            }
+
+            /* ================= FBR VALIDATE ================= */
+            $fbrPayload = $this->buildFbrPayload(
+                $order,
+                $customer,
+                Business::find($businessId),
+                $this->buildFbrItems($carts, $customer),
+                $request
+            );
+
+            $validation = $this->submitFbrValidation($order, $userId, $businessId, $fbrPayload);
+
+            if (isset($validation['error'])) {
+                return $validation['error']; // helper has already rolled back
+            }
+
+            if ($validation['statusCode'] != '00') {
+                DB::rollBack();
+
+                // e.g. an invalid token returns a "fault" object instead of validationResponse
+                $errorMessage = $validation['errorMessage'] ?? data_get($validation['responseJson'], 'fault.message')
+                    ?? 'Unrecognised response from FBR';
+
+                OrderLog::create([
+                    'user_id' => $userId,
+                    'business_id' => $businessId,
+                    'request_payload' => $fbrPayload,
+                    'response' => $validation['body'],
+                    'status_code' => $validation['statusCode'],
+                    'error_code' => $validation['errorCode'],
+                    'error_message' => $errorMessage,
+                    'success' => 0,
+                ]);
+
+                return response()->json([
+                    'error' => 'FBR validation failed',
+                    'error_code' => $validation['errorCode'],
+                    'error_message' => $errorMessage,
+                    'fbr_api_response' => $validation['responseJson'],
+                ], 422);
+            }
+
+            DB::commit();
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            throw $e;
         }
+
+        /* ================= FBR POST (order is already saved) ================= */
+        $post = $this->submitFbrPost(
+            $order,
+            $userId,
+            $businessId,
+            $fbrPayload,
+            $validation['token'],
+            $validation['tokenUrlEnd'],
+            $validation['responseJson']
+        );
+
+        if (isset($post['error'])) {
+            return $post['error'];
+        }
+
+        $order->update([
+            'fbr_invoice_no' => $post['fbr_invoice_number'],
+            'order_stage' => 'submitted',
+        ]);
+
+        return response()->json([
+            'message' => 'Order completed successfully!',
+            'fbr_payload_sent' => $fbrPayload,
+            'fbr_api_response' => $validation['responseJson'],
+            'order' => $order,
+        ], 200);
     }
 
 
