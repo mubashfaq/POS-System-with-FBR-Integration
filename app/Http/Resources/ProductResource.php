@@ -80,6 +80,7 @@ class ProductResource extends JsonResource
             'status' => $this->status,
             'rate_of_tax' => $this->rate_of_tax,
             'pos_sale_tax' => $this->pos_sale_tax,
+            'sale_type' => $this->sale_type,
             'created_at' => $this->created_at,
             'unit_id' => $this->unit_id,
             'base_unit_id' => $this->unit_id,
